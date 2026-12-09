@@ -11,8 +11,10 @@ if (missing.length) {
 
 // CLIENT_URL may hold one or many comma-separated origins. Entries without a
 // scheme are assumed https (so "site.netlify.app" → "https://site.netlify.app").
-const clientUrls = (process.env.CLIENT_URL || 'http://localhost:5173')
-  .split(',')
+// The deployed frontends are always allowed, so a missing/stale CLIENT_URL on
+// the host can't lock the app out of its own API.
+const ALWAYS_ALLOWED = ['https://crmtraveltestingfrontend.vercel.app'];
+const clientUrls = [...(process.env.CLIENT_URL || 'http://localhost:5173').split(','), ...ALWAYS_ALLOWED]
   .map((s) => s.trim())
   .filter(Boolean)
   .map((s) => (/^https?:\/\//i.test(s) ? s : `https://${s}`))
