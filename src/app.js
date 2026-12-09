@@ -45,6 +45,7 @@ app.use(
   })
 );
 
+app.get('/', (req, res) => res.json({ name: 'Travel CRM API', status: 'ok', docs: 'All endpoints are under /api' }));
 app.get('/health', (req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
 
 // PDF rendering depends on a system Chrome/Chromium binary (puppeteer-core
