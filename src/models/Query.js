@@ -26,6 +26,25 @@ const guestSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// One visit to the website with its campaign tags.
+const touchSchema = new mongoose.Schema(
+  {
+    channel: String,
+    source: String,
+    medium: String,
+    campaign: String,
+    content: String,
+    term: String,
+    campaignId: String,
+    clickIds: { google: String, meta: String, whatsapp: String, bing: String, linkedin: String },
+    landingPage: String,
+    referrer: String,
+    blogCta: String,
+    at: Date,
+  },
+  { _id: false }
+);
+
 const querySchema = new mongoose.Schema(
   {
     queryNumber: { type: Number, index: true }, // unique per-org (compound index below)
@@ -67,6 +86,26 @@ const querySchema = new mongoose.Schema(
 
     lostReason: { type: String, trim: true },
     reminderOn: { type: Date }, // contact reminder for postponed / rescheduled leads
+
+    // Lead tracking: where the guest came from (first and last visit before enquiring).
+    attribution: {
+      channel: { type: String, index: true }, // credited channel (last visit), see constants/leadChannels.js
+      first: { type: touchSchema },
+      last: { type: touchSchema },
+      capturePoint: { type: String, trim: true }, // enquiry_form | website_form | csv | manual
+      formPage: { type: String, trim: true },
+      visitCount: { type: Number },
+      device: { type: String, trim: true },
+    },
+    // Lead quality marked by sales: qualified / not_qualified / not_answered.
+    quality: {
+      status: { type: String, enum: ['qualified', 'not_qualified', 'not_answered'] },
+      at: Date,
+      by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    },
+    assignedAt: { type: Date },
+    // Set while a lead that arrived after office hours waits for the morning.
+    heldUntil: { type: Date },
 
     // Arrival / departure logistics (flight/train details for the trip).
     arrival: { mode: String, reference: String, date: Date, time: String, notes: String },

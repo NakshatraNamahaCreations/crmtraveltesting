@@ -381,6 +381,7 @@ export const uploadQueriesCsv = asyncHandler(async (req, res) => {
         : [];
       const q = await Query.create({
         source: req.body.source || undefined,
+        attribution: { channel: 'import', capturePoint: 'csv' },
         owner: req.body.owner || req.user._id,
         createdBy: req.user._id,
         referenceId: r.tripid ? String(r.tripid).trim() : undefined,

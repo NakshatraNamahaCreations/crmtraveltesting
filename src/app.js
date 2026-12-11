@@ -18,6 +18,8 @@ const app = express();
 // the rate limiter would treat every visitor as the proxy's single IP.
 app.set('trust proxy', 1);
 app.use(helmet());
+// Lead capture is called from client websites, so these public paths accept any origin.
+app.use(['/api/public/track', '/api/public/leads', '/api/public/enquiry'], cors({ origin: true, credentials: false }));
 app.use(
   cors({
     // Allow whitelisted origins; permit requests with no Origin (curl, server-to-server).

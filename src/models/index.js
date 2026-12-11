@@ -36,3 +36,5 @@ export { Transaction } from './Transaction.js';
 export { PaymentGateway } from './PaymentGateway.js';
 export { GatewayTransaction } from './GatewayTransaction.js';
 export { Activity } from './Activity.js';
+export { LeadSettings } from './LeadSettings.js';
+export { AssignmentRule, AssignmentLog, AdSpend, TrackingLink } from './LeadModels.js';
