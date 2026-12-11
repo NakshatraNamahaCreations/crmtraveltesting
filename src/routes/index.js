@@ -3,6 +3,7 @@ import authRoutes from './auth.routes.js';
 import ownerRoutes from './owner.routes.js';
 import { publicDocRoutes, shareLinkRoutes } from './publicShare.routes.js';
 import leadRoutes, { publicLeadRoutes } from './lead.routes.js';
+import integrationRoutes, { publicIntegrationRoutes } from './integration.routes.js';
 import { protect } from '../middleware/auth.js';
 import { tenantContext } from '../tenant/middleware.js';
 import userRoutes from './user.routes.js';
@@ -58,6 +59,7 @@ router.use('/owner', ownerRoutes);
 // by design — the random token in the URL is the credential, and the handler
 // resolves the document's own organization before rendering.
 router.use('/public', publicLeadRoutes); // before the doc catch-all /:kind/:token
+router.use('/public', publicIntegrationRoutes);
 router.use('/public', publicDocRoutes);
 router.use('/share-links', shareLinkRoutes);
 
@@ -73,6 +75,7 @@ router.use('/tags', tagRoutes);
 router.use('/inclusion-exclusions', inclusionExclusionRoutes);
 router.use('/queries', queryRoutes);
 router.use('/leads', leadRoutes);
+router.use('/integrations', integrationRoutes);
 router.use('/quotes', quoteRoutes);
 router.use('/comments', commentRoutes);
 router.use('/notifications', notificationRoutes);

@@ -103,6 +103,13 @@ const querySchema = new mongoose.Schema(
       at: Date,
       by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     },
+    // Leads that came from an integration (Google Ads, Meta, Sheet, webhook).
+    leadForm: {
+      integration: { type: mongoose.Schema.Types.ObjectId, ref: 'Integration', index: true },
+      externalId: { type: String },
+      answers: [{ q: String, a: String, _id: false }],
+      isTest: { type: Boolean },
+    },
     assignedAt: { type: Date },
     // Set while a lead that arrived after office hours waits for the morning.
     heldUntil: { type: Date },

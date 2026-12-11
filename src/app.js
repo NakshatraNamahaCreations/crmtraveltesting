@@ -31,7 +31,8 @@ app.use(
   })
 );
 // 8mb: org-profile brand images travel as base64 data URIs in JSON.
-app.use(express.json({ limit: '8mb' }));
+// rawBody is kept only for Meta webhooks, whose signature covers the exact bytes sent.
+app.use(express.json({ limit: '8mb', verify: (req, res, buf) => { if (req.originalUrl.startsWith('/api/public/meta/')) req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 if (!env.isProd) app.use(morgan('dev'));

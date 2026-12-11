@@ -11,6 +11,7 @@ import { AssignmentRule, AssignmentLog, AdSpend, TrackingLink } from '../models/
 import { LEAD_CHANNELS, LEAD_CHANNEL_KEYS, channelFromSourceName, classifyTouch } from '../constants/leadChannels.js';
 import { OPEN_STATUSES, assignLead, decide, releaseHeld } from '../services/leadAssignment.js';
 import { parseTouch } from '../utils/leadTouch.js';
+import { syncDueSheets } from '../services/integrations.js';
 
 const DAY = 86400000;
 const CUSTOMER = ['converted', 'on_trip', 'past'];
@@ -54,6 +55,7 @@ async function spendIn(from, to) {
 // ─── Lead Sources report ────────────────────────────────────────────────────
 // GET /api/leads/report?days=30&credit=last|first
 export const leadReport = asyncHandler(async (req, res) => {
+  await syncDueSheets().catch(() => {}); // linked Google Sheets catch up before counting
   const { days, from, to } = periodOf(req);
   const credit = req.query.credit === 'first' ? 'first' : 'last';
   const [rows, prevLeads, spend] = await Promise.all([
