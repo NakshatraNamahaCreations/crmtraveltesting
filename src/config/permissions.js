@@ -45,6 +45,9 @@ const BASE = [
   // Quoting has always been part of the sales flow, so it stays with BASE to
   // avoid changing anyone's existing access when these keys were introduced.
   'quotes.create', 'quotes.edit',
+  // Every role can add and edit hotels: staff meet new properties while
+  // quoting and must be able to add them on the spot. Deleting stays restricted.
+  'hotels.create', 'hotels.edit',
 ];
 export const ROLE_DEFAULTS = {
   sales: [...BASE],

@@ -13,6 +13,9 @@ import { HotelPrice } from '../models/HotelPrice.js';
 import { Destination } from '../models/Destination.js';
 import { parseRange, parsePersons, parseStar, num, parseLoc, pickSheets } from './lib.mjs';
 
+const escRx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const nameEq = (s) => ({ $regex: `^\\s*${escRx(String(s).trim()).replace(/\s+/g, '\\s+')}\\s*$`, $options: 'i' });
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DOC = path.resolve(__dirname, '../../../doc');
 
@@ -135,12 +138,17 @@ async function run() {
         destId = d._id; cityCache.set(parsed.location.city, destId);
       }
 
+      // Match ignoring case and spacing so "Silver Sand" and "SILVER SAND"
+      // stay one hotel; an existing record keeps its own spelling.
       const hotel = await Hotel.findOneAndUpdate(
-        { name: parsed.name },
+        { name: nameEq(parsed.name) },
         {
-          name: parsed.name, location: parsed.location, stars: parsed.stars,
-          mealPlans: parsed.mealPlans, roomTypes: parsed.roomTypes,
-          destinations: destId ? [destId] : [],
+          $setOnInsert: { name: parsed.name },
+          $set: {
+            location: parsed.location, stars: parsed.stars,
+            mealPlans: parsed.mealPlans, roomTypes: parsed.roomTypes,
+            destinations: destId ? [destId] : [],
+          },
         },
         { upsert: true, new: true, setDefaultsOnInsert: true }
       );

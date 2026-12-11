@@ -10,6 +10,7 @@ import { Installment } from '../models/Installment.js';
 import { State } from '../models/State.js';
 import { City } from '../models/City.js';
 import { crudFactory } from '../utils/crudFactory.js';
+import { ApiError } from '../utils/ApiError.js';
 import { makeCrudRouter } from './_crudRouter.js';
 import { authorize, can } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -108,6 +109,25 @@ async function resolveRef(Model, ref, name, extra = {}) {
   const found = await Model.findOne({ name: rxExact(label) }).select('_id');
   return (found || (await Model.create({ name: label, ...extra })))._id;
 }
+// One record per hotel: refuse a create (or a rename) whose name matches
+// another hotel of this company, ignoring case and spacing. Without this a
+// second save, a re-import or a retyped name silently made a duplicate.
+const hotelNameRx = (s) =>
+  new RegExp(`^\\s*${String(s).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}\\s*$`, 'i');
+async function guardHotelDuplicate(body, req) {
+  const name = String(body?.name ?? '').trim();
+  if (!name) return;
+  const filter = { name: hotelNameRx(name) };
+  if (req.params?.id) filter._id = { $ne: req.params.id };
+  const clash = await Hotel.findOne(filter).select('name');
+  if (clash) {
+    throw Object.assign(ApiError.conflict(`A hotel named "${clash.name}" already exists. Open it from the Hotels list and edit it instead of adding a new one.`), { existingId: String(clash._id) });
+  }
+}
+async function prepareHotelWrite(body, req) {
+  await guardHotelDuplicate(body, req);
+  return normalizeHotelLocation(body);
+}
 async function normalizeHotelLocation(body) {
   const loc = body?.location;
   if (!loc || typeof loc !== 'object') return body;
@@ -120,7 +140,7 @@ async function normalizeHotelLocation(body) {
 
 export const hotelRoutes = makeCrudRouter(
   crudFactory(Hotel, {
-    beforeWrite: normalizeHotelLocation,
+    beforeWrite: prepareHotelWrite,
     searchFields: ['name', 'location.city', 'address'],
     populate: [{ path: 'destinations', select: 'name' }],
     injectOnCreate: stampCreator,

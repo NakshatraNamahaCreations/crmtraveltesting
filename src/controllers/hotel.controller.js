@@ -1,5 +1,6 @@
 import { Hotel } from '../models/Hotel.js';
 import { HotelPrice } from '../models/HotelPrice.js';
+import { Quote } from '../models/Quote.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok } from '../utils/apiResponse.js';
@@ -17,6 +18,14 @@ export const mergeHotels = asyncHandler(async (req, res) => {
 
   // Re-point price rows to the surviving hotel.
   await HotelPrice.updateMany({ hotel: src._id }, { hotel: tgt._id });
+
+  // Quotes that used the duplicate keep their hotel (photo, details in the
+  // PDF) by pointing at the surviving record instead of a deleted one.
+  await Quote.updateMany(
+    { 'packages.hotels.hotel': src._id },
+    { $set: { 'packages.$[].hotels.$[h].hotel': tgt._id } },
+    { arrayFilters: [{ 'h.hotel': src._id }] }
+  );
 
   // Union meal plans + room types onto the target.
   tgt.mealPlans = [...new Set([...(tgt.mealPlans || []), ...(src.mealPlans || [])])];

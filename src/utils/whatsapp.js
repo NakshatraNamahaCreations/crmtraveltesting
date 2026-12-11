@@ -24,15 +24,26 @@ async function postGallabox(payload) {
   if (!whatsappEnabled()) {
     throw ApiError.badRequest('WhatsApp API is not configured. Set GALLABOX_API_KEY / GALLABOX_API_SECRET / GALLABOX_CHANNEL_ID in server/.env');
   }
-  const res = await fetch(GALLABOX_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apiKey: env.gallabox.apiKey,
-      apiSecret: env.gallabox.apiSecret,
-    },
-    body: JSON.stringify(payload),
-  });
+  // A hung or unreachable Gallabox used to surface as a bare HTTP 500 (or a
+  // host timeout) with no message. Bound the wait and say what went wrong.
+  let res;
+  try {
+    res = await fetch(GALLABOX_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apiKey: env.gallabox.apiKey,
+        apiSecret: env.gallabox.apiSecret,
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (err) {
+    const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+    throw ApiError.badRequest(timedOut
+      ? 'WhatsApp send failed: Gallabox did not respond within 20 seconds. Try again, or use "Send via WhatsApp".'
+      : `WhatsApp send failed: could not reach Gallabox (${err?.cause?.code || err?.message || 'network error'}).`);
+  }
 
   let data = null;
   try { data = await res.json(); } catch { /* non-JSON error body */ }
