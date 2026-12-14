@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { emailRule, phoneRule } from '../utils/fieldRules.js';
 import bcrypt from 'bcryptjs';
 import { tenantPlugin } from '../tenant/tenantPlugin.js';
 import { decodePermissionKey } from '../config/permissions.js';
@@ -17,8 +18,9 @@ const userSchema = new mongoose.Schema(
       unique: true, // global — one email = one account = one org (or owner)
       lowercase: true,
       trim: true,
+      validate: emailRule,
     },
-    phone: { type: String, trim: true },
+    phone: { type: String, trim: true, validate: phoneRule },
     password: { type: String, required: true, minlength: 6, select: false },
     role: { type: String, enum: [...ROLES, ...PLATFORM_ROLES], default: 'sales', index: true },
     team: { type: mongoose.Schema.Types.ObjectId, ref: 'Team', index: true },

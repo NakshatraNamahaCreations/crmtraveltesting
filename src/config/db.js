@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import { env } from './env.js';
 
 mongoose.set('strictQuery', true);
+// Field rules (utils/fieldRules.js) also apply to updates, not just new records.
+mongoose.set('runValidators', true);
 
 export async function connectDB() {
   try {

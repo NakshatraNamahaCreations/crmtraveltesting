@@ -3,8 +3,11 @@ import { z } from 'zod';
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid id');
 
 const phone = z.object({
-  countryCode: z.string().default('91'),
-  number: z.string().min(4),
+  countryCode: z.string().trim().regex(/^\+?\d{1,4}$/, 'Country code must be 1 to 4 digits').default('91'),
+  number: z
+    .string()
+    .trim()
+    .refine((v) => /^[\d\s()+-]+$/.test(v) && v.replace(/\D/g, '').length >= 7 && v.replace(/\D/g, '').length <= 15, 'Enter a valid phone number (7 to 15 digits)'),
   isPrimary: z.boolean().optional(),
 });
 
@@ -25,20 +28,20 @@ export const createQuerySchema = z.object({
 
   destinations: z.array(objectId).optional(),
   startDate: z.coerce.date().optional(),
-  nights: z.coerce.number().int().min(0).optional(),
+  nights: z.coerce.number().int('Nights must be a whole number').min(0, 'Nights cannot be negative').max(90, 'A trip can be at most 90 nights').optional(),
   pax: z
     .object({
-      adults: z.coerce.number().int().min(1).default(1),
-      children: z.array(z.object({ age: z.coerce.number().int().min(0).max(17) })).optional(),
+      adults: z.coerce.number().int('Adults must be a whole number').min(1, 'At least 1 adult').max(500, 'At most 500 adults').default(1),
+      children: z.array(z.object({ age: z.coerce.number().int().min(0, 'Child age is 0 to 17').max(17, 'Child age is 0 to 17') })).max(50).optional(),
     })
     .optional(),
-  foc: z.coerce.number().min(0).optional(),
+  foc: z.coerce.number().int().min(0, 'FOC cannot be negative').optional(),
 
   guest: z
     .object({
       salutation: z.string().optional(),
-      name: z.string().optional(),
-      email: z.string().email().optional().or(z.literal('')),
+      name: z.string().trim().max(120, 'Name is too long (120 characters max)').optional(),
+      email: z.string().trim().email('Enter a valid email address').optional().or(z.literal('')),
       location: z.string().optional(),
       nationality: z.string().optional(),
       phones: z.array(phone).optional(),

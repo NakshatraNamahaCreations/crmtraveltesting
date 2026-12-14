@@ -4,7 +4,7 @@ import { tenantPlugin } from '../tenant/tenantPlugin.js';
 const stateSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
-    country: { type: String, trim: true, default: 'India' },
+    country: { type: String, trim: true },
     description: { type: String, trim: true },
     isActive: { type: Boolean, default: true, index: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

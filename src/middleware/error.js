@@ -66,7 +66,8 @@ export function errorHandler(err, req, res, next) {
   if (err.name === 'ZodError') {
     statusCode = 400;
     details = err.issues?.map((i) => ({ field: i.path.join('.'), message: i.message }));
-    message = (details || []).map((d) => `${d.field}: ${d.message}`).join('; ') || 'Validation failed';
+    // The field path stays in details (forms show it under the input); the toast gets plain words.
+    message = [...new Set((details || []).map((d) => d.message))].join('; ') || 'Validation failed';
   }
 
   if (statusCode >= 500) {

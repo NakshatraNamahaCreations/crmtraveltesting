@@ -105,6 +105,48 @@ export function parseHotelSheet(rows, displayName) {
 export async function importHotels(wb, opts = {}) {
   const sheets = pickSheets(wb.SheetNames);
   let hotels = 0, priceRows = 0, skipped = 0;
+  const currency = opts.currency || 'INR';
+
+  // Price uploads never invent hotels: every hotel named in the file must already
+  // exist (and match the hotel picked on the form, if one was picked). Checked for
+  // the whole file first, so a bad file imports nothing.
+  if (opts.pricesOnly) {
+    const picked = opts.hotelId ? await Hotel.findById(opts.hotelId).select('name') : null;
+    if (opts.hotelId && !picked) throw Object.assign(new Error('The hotel picked on the form was not found'), { statusCode: 400 });
+    const problems = [];
+    const found = new Map();
+    for (const { sheet, name } of sheets) {
+      const parsed = parseHotelSheet(sheetRows(wb.Sheets[sheet]), name);
+      if (!parsed || !parsed.name) continue;
+      const norm = (s) => String(s).trim().replace(/\s+/g, ' ').toLowerCase();
+      if (picked && norm(parsed.name) !== norm(picked.name)) {
+        problems.push(`Sheet "${sheet}" is for "${parsed.name}", not the selected hotel "${picked.name}"`);
+        continue;
+      }
+      const h = picked || (await Hotel.findOne({ name: nameEq(parsed.name) }).select('_id name'));
+      if (!h) problems.push(`Hotel "${parsed.name}" (sheet "${sheet}") is not in the CRM. Add it under Services › Hotels first, or fix the name in the file.`);
+      else found.set(sheet, h);
+    }
+    if (problems.length) {
+      throw Object.assign(new Error(`Nothing was imported. ${problems.length} problem${problems.length > 1 ? 's' : ''}: ${problems.slice(0, 8).join(' • ')}${problems.length > 8 ? ' • …' : ''}`), { statusCode: 400, details: problems.map((m) => ({ field: 'file', message: m })) });
+    }
+    if (!found.size) throw Object.assign(new Error('No hotel prices were found in the file. Check it follows the sample format.'), { statusCode: 400 });
+    for (const { sheet, name } of sheets) {
+      const h = found.get(sheet);
+      if (!h) { skipped++; continue; }
+      const parsed = parseHotelSheet(sheetRows(wb.Sheets[sheet]), name);
+      if (!parsed.prices.length) { skipped++; continue; }
+      const patch = { mealPlans: parsed.mealPlans, roomTypes: parsed.roomTypes };
+      const dests = (opts.destinations || []).filter(Boolean).map(String);
+      if (dests.length) patch.destinations = [...new Set(dests)];
+      await Hotel.updateOne({ _id: h._id }, { $set: patch });
+      await HotelPrice.deleteMany({ hotel: h._id });
+      const rows = parsed.prices.map((p) => ({ hotel: h._id, startDate: p.start, endDate: p.end, mealPlan: p.mealPlan, roomType: p.roomType, basePrice: p.basePrice, persons: p.persons, aweb: p.aweb, cweb: p.cweb, cwoeb: p.cwoeb, currency }));
+      if (rows.length) await HotelPrice.insertMany(rows);
+      hotels++; priceRows += rows.length;
+    }
+    return { hotels, priceRows, skipped };
+  }
   // Tag imported hotels with the destinations picked in the upload form,
   // falling back to Andaman. Cities are NOT turned into Destination records —
   // Destinations stay trip-level (states/regions); city filtering uses the
@@ -120,7 +162,7 @@ export async function importHotels(wb, opts = {}) {
     const dests = [...new Set(extraDest)];
     const hotel = await Hotel.findOneAndUpdate({ name: nameEq(parsed.name) }, { $set: { location: parsed.location, stars: parsed.stars, mealPlans: parsed.mealPlans, roomTypes: parsed.roomTypes, destinations: dests }, $setOnInsert: { name: parsed.name } }, { upsert: true, new: true, setDefaultsOnInsert: true });
     await HotelPrice.deleteMany({ hotel: hotel._id });
-    const rows = parsed.prices.map((p) => ({ hotel: hotel._id, startDate: p.start, endDate: p.end, mealPlan: p.mealPlan, roomType: p.roomType, basePrice: p.basePrice, persons: p.persons, aweb: p.aweb, cweb: p.cweb, cwoeb: p.cwoeb }));
+    const rows = parsed.prices.map((p) => ({ hotel: hotel._id, startDate: p.start, endDate: p.end, mealPlan: p.mealPlan, roomType: p.roomType, basePrice: p.basePrice, persons: p.persons, aweb: p.aweb, cweb: p.cweb, cwoeb: p.cwoeb, currency }));
     if (rows.length) await HotelPrice.insertMany(rows);
     hotels++; priceRows += rows.length;
   }
@@ -176,7 +218,7 @@ export function parseActivitiesSheet(rows) {
   return { activities, prices };
 }
 
-export async function importActivities(wb, { destinations = [] } = {}) {
+export async function importActivities(wb, { destinations = [], currency = 'INR' } = {}) {
   // Tag imported activities with the chosen destinations, falling back to Andaman.
   let destIds = (destinations || []).filter(Boolean);
   if (!destIds.length) {
@@ -198,7 +240,7 @@ export async function importActivities(wb, { destinations = [] } = {}) {
       const mergedTickets = mergeSubItems(ticketTypes, prevAct?.ticketTypes);
       const doc = await TravelActivity.findOneAndUpdate({ name: nameEq(name) }, { $set: { ageConfig: info.ageConfig || 'Adult, Child', destinations: destIds, ticketTypes: mergedTickets }, $setOnInsert: { name } }, { upsert: true, new: true, setDefaultsOnInsert: true });
       await TravelActivityPrice.deleteMany({ activity: doc._id });
-      const rows = prices.filter((p) => p.activity === name && p.start && p.end).map((p) => ({ activity: doc._id, service: p.service, config: p.config, startDate: p.start, endDate: p.end, price: p.price }));
+      const rows = prices.filter((p) => p.activity === name && p.start && p.end).map((p) => ({ activity: doc._id, service: p.service, config: p.config, startDate: p.start, endDate: p.end, price: p.price, currency }));
       if (rows.length) await TravelActivityPrice.insertMany(rows);
       activities++; priceRows += rows.length;
     }
@@ -258,7 +300,7 @@ export function parseTransportSheet(rows) {
   return [...routes.values()];
 }
 
-export async function importTransport(wb, { destinations = [] } = {}) {
+export async function importTransport(wb, { destinations = [], currency = 'INR' } = {}) {
   // Tag imported services with the destinations chosen in the upload form,
   // falling back to the Andaman destination when none were picked.
   let destIds = (destinations || []).filter(Boolean);
@@ -274,7 +316,7 @@ export async function importTransport(wb, { destinations = [] } = {}) {
       const mergedItems = mergeSubItems(route.items.slice(0, 50), prevSvc?.items);
       const doc = await TransportService.findOneAndUpdate({ name: nameEq(route.name) }, { $set: { destinations: destIds, items: mergedItems, from: route.from || route.name, to: route.to || '' }, $setOnInsert: { name: route.name } }, { upsert: true, new: true, setDefaultsOnInsert: true });
       await TransportPrice.deleteMany({ service: doc._id });
-      const rows = route.prices.map((p) => ({ service: doc._id, itemName: p.itemName, config: p.config, startDate: p.start, endDate: p.end, price: p.price }));
+      const rows = route.prices.map((p) => ({ service: doc._id, itemName: p.itemName, config: p.config, startDate: p.start, endDate: p.end, price: p.price, currency }));
       if (rows.length) await TransportPrice.insertMany(rows);
       rows.forEach((r) => r.config && vehicleNames.add(r.config));
       services++; priceRows += rows.length;

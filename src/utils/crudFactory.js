@@ -22,6 +22,11 @@ export function crudFactory(Model, opts = {}) {
     beforeWrite,
     populate,
     filterFields = [],
+    // Text filters matched partially and ignoring case (e.g. roomType "deluxe" → "Deluxe (2P)").
+    containsFields = [],
+    // The search box also matches linked records, e.g. a price row by its hotel's name:
+    // [{ path: 'hotel', model: Hotel, fields: ['name'] }]
+    searchRefs = [],
     injectOnCreate,
     advancedFilter,
     onChange,
@@ -32,17 +37,24 @@ export function crudFactory(Model, opts = {}) {
     try { await onChange(req, doc, action); } catch { /* audit is non-fatal */ }
   };
 
-  const buildFilter = (query) => {
+  const escapeRx = (v) => String(v).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const buildFilter = async (query) => {
     const filter = {};
-    if (query.search && searchFields.length) {
-      const rx = new RegExp(query.search.trim(), 'i');
-      filter.$or = searchFields.map((f) => ({ [f]: rx }));
+    if (query.search && String(query.search).trim() && (searchFields.length || searchRefs.length)) {
+      const rx = new RegExp(escapeRx(query.search), 'i');
+      const or = searchFields.map((f) => ({ [f]: rx }));
+      for (const ref of searchRefs) {
+        const ids = await ref.model.find({ $or: ref.fields.map((f) => ({ [f]: rx })) }).select('_id').limit(500).lean();
+        if (ids.length) or.push({ [ref.path]: { $in: ids.map((d) => d._id) } });
+      }
+      filter.$or = or.length ? or : [{ _id: null }];
     }
     // isActive=true → everything not explicitly disabled (legacy rows lack the field);
     // isActive=false → only disabled rows.
     if (query.isActive !== undefined) filter.isActive = query.isActive === 'true' ? { $ne: false } : false;
     for (const f of filterFields) {
-      if (query[f] !== undefined && query[f] !== '') filter[f] = query[f];
+      if (query[f] === undefined || query[f] === '') continue;
+      filter[f] = containsFields.includes(f) ? new RegExp(escapeRx(query[f]), 'i') : query[f];
     }
     if (advancedFilter) Object.assign(filter, advancedFilter(query));
     return filter;
@@ -50,7 +62,7 @@ export function crudFactory(Model, opts = {}) {
 
   return {
     list: asyncHandler(async (req, res) => {
-      const filter = buildFilter(req.query);
+      const filter = await buildFilter(req.query);
       const total = await Model.countDocuments(filter);
       const meta = paginate(req.query, total);
       const items = await withPopulate(

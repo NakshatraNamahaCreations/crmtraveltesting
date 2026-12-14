@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { phoneRule } from '../utils/fieldRules.js';
 import { tenantPlugin } from '../tenant/tenantPlugin.js';
 
 // A ledger account in the double-entry accounting system.
@@ -15,7 +16,7 @@ const accountSchema = new mongoose.Schema(
       index: true,
     },
     tags: [{ type: String, trim: true }],
-    phone: { type: String, trim: true },
+    phone: { type: String, trim: true, validate: phoneRule },
     // Optional links to the entity this account represents.
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     booking: { type: mongoose.Schema.Types.ObjectId, ref: 'Booking' },

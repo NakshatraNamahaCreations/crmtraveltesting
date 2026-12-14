@@ -230,7 +230,9 @@ hotelRoutes.get('/:id/payments', authorize('admin', 'manager', 'operations', 'sa
 export const hotelPriceRoutes = makeCrudRouter(
   crudFactory(HotelPrice, {
     searchFields: ['mealPlan', 'roomType'],
+    searchRefs: [{ path: 'hotel', model: Hotel, fields: ['name', 'location.city', 'location.label'] }],
     filterFields: ['hotel', 'mealPlan', 'roomType'],
+    containsFields: ['roomType'],
     populate: [{ path: 'hotel', select: 'name location stars' }],
     sort: '-startDate',
     injectOnCreate: stampCreator,
@@ -261,6 +263,7 @@ transportRoutes.post('/bulk-delete', can('transport.delete'), bulkDelete(Transpo
 export const transportPriceRoutes = makeCrudRouter(
   crudFactory(TransportPrice, {
     searchFields: ['config', 'itemName'],
+    searchRefs: [{ path: 'service', model: TransportService, fields: ['name', 'from', 'to'] }],
     filterFields: ['service'],
     populate: [{ path: 'service', select: 'name from to' }],
     sort: '-startDate',
@@ -288,7 +291,9 @@ activityRoutes.post('/bulk-disable', authorize(...W.writeRoles), asyncHandler(as
 export const activityPriceRoutes = makeCrudRouter(
   crudFactory(TravelActivityPrice, {
     searchFields: ['service', 'config'],
+    searchRefs: [{ path: 'activity', model: TravelActivity, fields: ['name'] }],
     filterFields: ['activity', 'service', 'config'],
+    containsFields: ['service', 'config'],
     populate: [{ path: 'activity', select: 'name' }],
     sort: '-startDate',
     injectOnCreate: stampCreator,

@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { emailRule, phoneRule, countryCodeRule } from '../utils/fieldRules.js';
 import { Counter } from './Counter.js';
 import { tenantPlugin } from '../tenant/tenantPlugin.js';
 import { QUERY_STATUS_VALUES } from '../constants/queryStatus.js';
@@ -7,8 +8,8 @@ const childSchema = new mongoose.Schema({ age: { type: Number, min: 0, max: 17 }
 
 const phoneSchema = new mongoose.Schema(
   {
-    countryCode: { type: String, default: '91' },
-    number: { type: String, required: true, trim: true },
+    countryCode: { type: String, default: '91', validate: countryCodeRule },
+    number: { type: String, required: true, trim: true, validate: phoneRule },
     isPrimary: { type: Boolean, default: false },
   },
   { _id: false }
@@ -18,7 +19,7 @@ const guestSchema = new mongoose.Schema(
   {
     salutation: { type: String, trim: true },
     name: { type: String, trim: true },
-    email: { type: String, trim: true, lowercase: true },
+    email: { type: String, trim: true, lowercase: true, validate: emailRule },
     location: { type: String, trim: true }, // origin city/state
     nationality: { type: String, trim: true },
     phones: [phoneSchema],

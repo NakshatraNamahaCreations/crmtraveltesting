@@ -32,8 +32,11 @@ router.post(
     if (req.body.destinations) {
       try { destinations = JSON.parse(req.body.destinations); } catch { destinations = String(req.body.destinations).split(',').map((s) => s.trim()).filter(Boolean); }
     }
+    const currency = String(req.body.currency || 'INR').trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) throw ApiError.badRequest('Pick a valid currency (3-letter code such as INR, USD, AED)');
+    const hotelId = req.body.hotel && /^[a-f\d]{24}$/i.test(req.body.hotel) ? req.body.hotel : undefined;
     const detected = detectType(wb);
-    const summary = await importWorkbook(wb, type, { destinations });
+    const summary = await importWorkbook(wb, type, { destinations, currency, hotelId, pricesOnly: req.body.pricesOnly === 'true' });
     return ok(res, { file: req.file.originalname, detected, sheets: wb.SheetNames.length, ...summary });
   })
 );

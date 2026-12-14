@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { emailRule, phoneRule, gstinRule, ifscRule, accountNoRule, urlRule } from '../utils/fieldRules.js';
 import { company } from '../config/company.js';
 
 // Per-organization profile — the editable version of the static company
@@ -9,9 +10,9 @@ const addressSchema = new mongoose.Schema(
   {
     label: { type: String, trim: true },
     address: { type: String, trim: true }, // multiline
-    phone: { type: String, trim: true },
-    email: { type: String, trim: true },
-    gstin: { type: String, trim: true }, // billing addresses only
+    phone: { type: String, trim: true, validate: phoneRule },
+    email: { type: String, trim: true, validate: emailRule },
+    gstin: { type: String, trim: true, validate: gstinRule }, // billing addresses only
     primary: { type: Boolean, default: false },
   },
   { _id: true }
@@ -22,8 +23,8 @@ const bankAccountSchema = new mongoose.Schema(
     holder: { type: String, trim: true },
     bank: { type: String, trim: true },
     branch: { type: String, trim: true },
-    ifsc: { type: String, trim: true },
-    accNo: { type: String, trim: true },
+    ifsc: { type: String, trim: true, validate: ifscRule },
+    accNo: { type: String, trim: true, validate: accountNoRule },
     currency: { type: String, trim: true, default: 'INR' },
   },
   { _id: true }
@@ -34,9 +35,9 @@ const orgProfileSchema = new mongoose.Schema(
     organization: { type: mongoose.Schema.Types.ObjectId, ref: 'Organization', required: true, unique: true },
     officialName: { type: String, trim: true },
     brandName: { type: String, trim: true },
-    supportPhones: [{ type: String, trim: true }],
-    emails: [{ type: String, trim: true }],
-    website: { type: String, trim: true },
+    supportPhones: [{ type: String, trim: true, validate: phoneRule }],
+    emails: [{ type: String, trim: true, validate: emailRule }],
+    website: { type: String, trim: true, validate: urlRule },
     brandPrefixCode: { type: String, trim: true },
     colorTheme: { type: String, trim: true, default: '#1e56d6' },
     autoLockDays: { type: Number, default: 0 }, // 0 = not active
