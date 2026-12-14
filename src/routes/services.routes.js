@@ -9,6 +9,7 @@ import { Booking } from '../models/Booking.js';
 import { Installment } from '../models/Installment.js';
 import { State } from '../models/State.js';
 import { City } from '../models/City.js';
+import { Destination } from '../models/Destination.js';
 import { crudFactory } from '../utils/crudFactory.js';
 import { ApiError } from '../utils/ApiError.js';
 import { makeCrudRouter } from './_crudRouter.js';
@@ -141,7 +142,7 @@ async function normalizeHotelLocation(body) {
 export const hotelRoutes = makeCrudRouter(
   crudFactory(Hotel, {
     beforeWrite: prepareHotelWrite,
-    searchFields: ['name', 'location.city', 'address'],
+    searchFields: ['name', 'groupName', 'location.city', 'location.label', 'location.state', 'location.locality', 'address', 'roomTypes.name', 'mealPlans', 'paymentPreference', 'email', 'phones.number'],
     populate: [{ path: 'destinations', select: 'name' }],
     injectOnCreate: stampCreator,
     advancedFilter: hotelAdvancedFilter,
@@ -243,7 +244,8 @@ export const hotelPriceRoutes = makeCrudRouter(
 
 export const transportRoutes = makeCrudRouter(
   crudFactory(TransportService, {
-    searchFields: ['name', 'from', 'to'],
+    searchFields: ['name', 'from', 'to', 'shortCode', 'items.name', 'items.serviceCode'],
+    searchRefs: [{ path: 'destinations', model: Destination, fields: ['name'] }],
     sort: 'from to name', // A→Z by route, not newest-first
     populate: [{ path: 'destinations', select: 'name' }, { path: 'createdBy', select: 'name' }],
     injectOnCreate: stampCreator,
@@ -275,7 +277,8 @@ export const transportPriceRoutes = makeCrudRouter(
 
 export const activityRoutes = makeCrudRouter(
   crudFactory(TravelActivity, {
-    searchFields: ['name'],
+    searchFields: ['name', 'ageConfig', 'ticketTypes.name', 'ticketTypes.internalRefCode'],
+    searchRefs: [{ path: 'destinations', model: Destination, fields: ['name'] }],
     populate: [{ path: 'destinations', select: 'name' }],
     injectOnCreate: stampCreator,
     advancedFilter: activityAdvancedFilter,

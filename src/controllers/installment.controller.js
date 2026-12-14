@@ -2,6 +2,7 @@ import { Installment } from '../models/Installment.js';
 import { Payment } from '../models/Payment.js';
 import { Counter } from '../models/Counter.js';
 import { Booking } from '../models/Booking.js';
+import { Query } from '../models/Query.js';
 import { OrgProfile } from '../models/OrgProfile.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -11,6 +12,7 @@ import { paymentReceiptHtml } from '../pdf/paymentReceiptHtml.js';
 import { htmlToPdf } from '../pdf/renderPdf.js';
 import { sendWhatsAppTemplate } from '../utils/whatsapp.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
+import { parseSearch, guestOr } from '../utils/search.js';
 
 function todayStart() {
   const d = new Date();
@@ -63,9 +65,16 @@ export const listInstallments = asyncHandler(async (req, res) => {
   if (req.query.direction) filter.direction = req.query.direction;
   if (req.query.booking) filter.booking = req.query.booking;
   if (req.query.query) filter.query = req.query.query;
-  if (req.query.search) {
-    const rx = new RegExp(req.query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [{ 'guest.name': rx }, { 'guest.phones.number': rx }, { tripId: rx }, { supplierName: rx }];
+  // Guest / phone / email, trip number (shown as 0012, stored as "12"), supplier, payment reference.
+  const s = parseSearch(req.query.search);
+  if (s) {
+    const or = [...guestOr(s), { supplierName: s.rx }, { reference: s.rx }, { destinations: s.rx }];
+    if (s.number != null) {
+      or.push({ tripId: String(s.number) }, { installmentNumber: s.number });
+      const trips = await Query.find({ queryNumber: s.number }).select('_id').lean();
+      if (trips.length) or.push({ query: { $in: trips.map((t) => t._id) } });
+    }
+    filter.$or = or;
   }
 
   // Global ledger is scoped to the caller's own records for non-admin roles;

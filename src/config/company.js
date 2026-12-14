@@ -1,6 +1,6 @@
 // Branding + boilerplate for server-rendered PDFs / emails.
 export const company = {
-  name: 'Andaman TravelCare',
+  name: 'NNC Travel CRM',
   tagline: 'Quality Tours. Exceptional Service.',
   address: ['22 AK Anarkali Street,', 'Near Community Hall,', 'Port Blair - 744102'],
   emails: ['info@andamantravelcare.com', 'bookings@andamantravelcare.com'],
@@ -93,7 +93,7 @@ export const company = {
       items: [
         'Payments can be made through Bank Transfer, UPI or other approved online payment methods.',
         'Cash payments are accepted as per applicable Government regulations. Cheques are not accepted.',
-        'Payments made to any account other than the official AndamanTravelCare account will not be considered valid.',
+        'Payments made to any account other than the official NNC Travel CRM account will not be considered valid.',
       ],
     },
     {
@@ -118,7 +118,7 @@ export const company = {
     {
       heading: '4. Flight Cancellation Policy',
       items: [
-        "Flight tickets are governed by airline rules. Airline delays, cancellations or rescheduling are beyond AndamanTravelCare's control. Any airline cancellation charges apply as per airline policy. Refunds for missed hotel nights, ferries or sightseeing due to flight disruptions are subject to the respective providers' policies.",
+        "Flight tickets are governed by airline rules. Airline delays, cancellations or rescheduling are beyond NNC Travel CRM's control. Any airline cancellation charges apply as per airline policy. Refunds for missed hotel nights, ferries or sightseeing due to flight disruptions are subject to the respective providers' policies.",
       ],
     },
     {
@@ -157,13 +157,13 @@ export const company = {
     {
       heading: '9. Force Majeure',
       items: [
-        'AndamanTravelCare is not responsible for disruptions caused by weather, natural disasters, Government restrictions, pandemics, civil unrest, flight or ferry suspensions, or other events beyond our control. Refunds remain subject to supplier policies.',
+        'NNC Travel CRM is not responsible for disruptions caused by weather, natural disasters, Government restrictions, pandemics, civil unrest, flight or ferry suspensions, or other events beyond our control. Refunds remain subject to supplier policies.',
       ],
     },
     {
       heading: '10. Liability',
       items: [
-        'AndamanTravelCare acts as a booking facilitator and is not liable for accidents, injuries, loss or theft occurring during third-party services.',
+        'NNC Travel CRM acts as a booking facilitator and is not liable for accidents, injuries, loss or theft occurring during third-party services.',
       ],
     },
     {
@@ -193,7 +193,7 @@ export const company = {
   ],
 
   whyUs: {
-    headline: 'Andaman TravelCare believes in Quality Tours and Warm Hospitality.',
+    headline: 'NNC Travel CRM believes in Quality Tours and Warm Hospitality.',
     // Client review posters shown on the closing pages of the quotation PDF:
     // filenames under server/src/assets (embedded as data URIs) or http(s) URLs.
     // First 4 fill the WHY US page (2x2) — keep same-aspect posters there so the

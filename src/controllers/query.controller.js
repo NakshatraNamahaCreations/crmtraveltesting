@@ -11,6 +11,7 @@ import { User } from '../models/User.js';
 import { logActivity } from './activity.controller.js';
 import { sendWhatsAppTemplate } from '../utils/whatsapp.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
+import { parseSearch, guestOr, userIdsMatching } from '../utils/search.js';
 
 const LABEL = Object.fromEntries(QUERY_STATUSES.map((s) => [s.value, s.label]));
 
@@ -22,7 +23,7 @@ const POPULATE = [
   { path: 'owner', select: 'name email' },
 ];
 
-function buildFilter(query, user) {
+async function buildFilter(query, user) {
   const filter = {};
 
   // Status tab. 'all' (or missing) returns everything.
@@ -33,13 +34,13 @@ function buildFilter(query, user) {
     filter.status = query.status;
   }
 
-  // Search by query number, guest name, or phone number.
-  if (query.search) {
-    const term = query.search.trim();
-    const rx = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    const or = [{ 'guest.name': rx }, { 'guest.phones.number': rx }];
-    const asNum = Number(term);
-    if (!Number.isNaN(asNum)) or.push({ queryNumber: asNum });
+  // Search by trip number, guest name / email / phone (any format), reference, city or salesperson.
+  const s = parseSearch(query.search);
+  if (s) {
+    const or = [...guestOr(s), { referenceId: s.rx }, { 'guest.location': s.rx }];
+    if (s.number != null) or.push({ queryNumber: s.number });
+    const owners = await userIdsMatching(s);
+    if (owners.length) or.push({ owner: { $in: owners } });
     filter.$or = or;
   }
 
@@ -99,7 +100,7 @@ async function rollTripStatuses() {
 export const listQueries = asyncHandler(async (req, res) => {
   await rollTripStatuses();
   // Non-admin/manager users see only trips they own or created.
-  const filter = applyScope(buildFilter(req.query, req.user), ownScope(req.user));
+  const filter = applyScope(await buildFilter(req.query, req.user), ownScope(req.user));
   const sortParam = req.query.sort || '-createdAt';
 
   let items;
@@ -174,7 +175,7 @@ export const listQueries = asyncHandler(async (req, res) => {
 const EXPORT_LIMIT = 5000;
 export const exportQueries = asyncHandler(async (req, res) => {
   await rollTripStatuses();
-  const filter = applyScope(buildFilter(req.query, req.user), ownScope(req.user));
+  const filter = applyScope(await buildFilter(req.query, req.user), ownScope(req.user));
   const sortParam = ['followupAsc', 'followupDesc'].includes(req.query.sort) ? '-createdAt' : (req.query.sort || '-createdAt');
   const total = await Query.countDocuments(filter);
   const items = await Query.find(filter).populate(POPULATE).sort(sortParam).limit(EXPORT_LIMIT);

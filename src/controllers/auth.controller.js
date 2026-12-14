@@ -130,7 +130,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
   try {
     await sendMail({
       to: user.email,
-      subject: 'Reset your Trip CRM password',
+      subject: 'Reset your NNC Travel CRM password',
       html: `
         <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1e293b">
           <h2 style="color:#0a4d88">Password reset</h2>

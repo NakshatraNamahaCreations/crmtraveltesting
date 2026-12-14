@@ -4,6 +4,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created, paginate } from '../utils/apiResponse.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
+import { parseSearch, guestOr } from '../utils/search.js';
 
 const POPULATE = [
   { path: 'assignedTo', select: 'name' },
@@ -51,7 +52,16 @@ export const listTasks = asyncHandler(async (req, res) => {
     const qIds = await Query.find({ destinations: { $in: idList(destination) } }).distinct('_id');
     filter.query = { $in: qIds };
   }
-  if (search) filter.body = new RegExp(String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  // Task text, or the trip's guest / trip number.
+  const s = parseSearch(search);
+  if (s) {
+    const tripOr = [...guestOr(s)];
+    if (s.number != null) tripOr.push({ queryNumber: s.number });
+    const trips = await Query.find({ $or: tripOr }).select('_id').limit(300).lean();
+    const or = [{ body: s.rx }];
+    if (trips.length) or.push({ query: { $in: trips.map((t) => t._id) } });
+    filter.$and = [...(filter.$and || []), { $or: or }];
+  }
 
   const scopedTasks = applyScope(filter, scope);
   const total = await Comment.countDocuments(scopedTasks);

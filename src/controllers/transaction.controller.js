@@ -4,6 +4,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created, paginate } from '../utils/apiResponse.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
+import { parseSearch } from '../utils/search.js';
 
 const POPULATE = [
   { path: 'debitAccount', select: 'name kind' },
@@ -37,9 +38,16 @@ export const listTransactions = asyncHandler(async (req, res) => {
     }
   }
   if (account) filter.$or = [{ debitAccount: account }, { creditAccount: account }];
-  if (search) {
-    const rx = new RegExp(String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    const or = [{ txnId: rx }, { refId: rx }, { narration: rx }];
+  // Txn id, reference, narration, or either account's name ("Cash in Hand").
+  const s = parseSearch(search);
+  if (s) {
+    const or = [{ txnId: s.rx }, { refId: s.rx }, { narration: s.rx }];
+    const accts = await Account.find({ name: s.rx }).select('_id').limit(50).lean();
+    if (accts.length) {
+      const ids = accts.map((a) => a._id);
+      or.push({ debitAccount: { $in: ids } }, { creditAccount: { $in: ids } });
+    }
+    if (s.number != null) or.push({ amount: s.number });
     filter.$and = [{ $or: or }];
   }
 

@@ -11,6 +11,7 @@ import { autoGenerateServiceBookings } from './serviceBooking.controller.js';
 import { createNotification } from './notification.controller.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
 import { tripBasicsFrom } from '../utils/bookingSync.js';
+import { parseSearch, bookingSearchOr } from '../utils/search.js';
 
 const POPULATE = [
   { path: 'destinations', select: 'name' },
@@ -35,13 +36,8 @@ export const listBookings = asyncHandler(async (req, res) => {
     if (req.query.startAfter) filter.startDate.$gte = new Date(req.query.startAfter);
     if (req.query.startBefore) { const d = new Date(req.query.startBefore); d.setHours(23, 59, 59, 999); filter.startDate.$lte = d; }
   }
-  if (req.query.search) {
-    const term = req.query.search.trim();
-    const rx = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [{ 'guest.name': rx }, { 'guest.phones.number': rx }];
-    const n = Number(term);
-    if (!Number.isNaN(n)) filter.$or.push({ bookingNumber: n });
-  }
+  const s = parseSearch(req.query.search);
+  if (s) filter.$or = await bookingSearchOr(s);
   // Payment state (Invoices page): paid = nothing left to collect, partial = a balance remains.
   if (req.query.payment === 'paid') filter.$expr = { $lte: [{ $subtract: [{ $ifNull: ['$totalAmount', 0] }, { $ifNull: ['$paidAmount', 0] }] }, 0] };
   else if (req.query.payment === 'partial') filter.$expr = { $gt: [{ $subtract: [{ $ifNull: ['$totalAmount', 0] }, { $ifNull: ['$paidAmount', 0] }] }, 0] };

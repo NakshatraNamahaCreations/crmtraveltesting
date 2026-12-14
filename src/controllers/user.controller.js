@@ -5,6 +5,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created, paginate } from '../utils/apiResponse.js';
 import { ALL_PERMISSIONS, encodePermissionKey } from '../config/permissions.js';
+import { parseSearch } from '../utils/search.js';
 
 // Keep only known permission keys with explicit boolean values.
 function sanitizeOverrides(input) {
@@ -20,10 +21,8 @@ function sanitizeOverrides(input) {
 // GET /api/users
 export const listUsers = asyncHandler(async (req, res) => {
   const filter = {};
-  if (req.query.search) {
-    const rx = new RegExp(req.query.search.trim(), 'i');
-    filter.$or = [{ name: rx }, { email: rx }];
-  }
+  const s = parseSearch(req.query.search);
+  if (s) filter.$or = [{ name: s.rx }, { email: s.rx }, { role: s.rx }, { phone: s.phoneRx || s.rx }];
   if (req.query.role) filter.role = req.query.role;
   if (req.query.team) filter.team = req.query.team;
 

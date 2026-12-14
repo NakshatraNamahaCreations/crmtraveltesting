@@ -5,6 +5,7 @@ import { Hotel } from '../models/Hotel.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, paginate } from '../utils/apiResponse.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
+import { parseSearch, bookingSearchOr } from '../utils/search.js';
 
 const POPULATE = [
   { path: 'destinations', select: 'name' },
@@ -104,10 +105,8 @@ const idList = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boo
 //   &stayFrom=&stayTo=&hotels=&hotelGroups=
 export const hotelBookings = asyncHandler(async (req, res) => {
   const filter = tabFilter(req.query.tab);
-  if (req.query.search) {
-    const rx = new RegExp(String(req.query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [{ 'guest.name': rx }, { 'guest.phones.number': rx }];
-  }
+  const s = parseSearch(req.query.search);
+  if (s) filter.$or = await bookingSearchOr(s);
 
   // --- Advanced filters ---
   const destinations = idList(req.query.destinations);
@@ -286,10 +285,8 @@ export const operationalBookings = asyncHandler(async (req, res) => {
 // GET /api/bookings/views/quote-diff?tab=&search=
 export const quoteBookingsDiff = asyncHandler(async (req, res) => {
   const filter = { quote: { $ne: null } };
-  if (req.query.search) {
-    const rx = new RegExp(String(req.query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    filter.$or = [{ 'guest.name': rx }, { 'guest.phones.number': rx }];
-  }
+  const s = parseSearch(req.query.search);
+  if (s) filter.$or = await bookingSearchOr(s);
   if (req.query.tab === 'upcoming') filter.startDate = { $gte: new Date() };
   else if (req.query.tab === 'on_trip') filter.status = 'on_trip';
   else if (req.query.tab === 'past') filter.status = 'completed';

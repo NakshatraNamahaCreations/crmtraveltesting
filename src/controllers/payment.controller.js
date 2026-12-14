@@ -3,6 +3,7 @@ import { Booking } from '../models/Booking.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created, paginate } from '../utils/apiResponse.js';
+import { parseSearch } from '../utils/search.js';
 
 // Recompute a booking's paidAmount from its customer payments.
 async function syncBookingPaid(bookingId) {
@@ -20,10 +21,8 @@ export const listPayments = asyncHandler(async (req, res) => {
   if (req.query.party) filter.party = req.query.party;
   if (req.query.booking) filter.booking = req.query.booking;
   if (req.query.supplierKind) filter['supplier.kind'] = req.query.supplierKind;
-  if (req.query.search) {
-    const rx = new RegExp(req.query.search.trim(), 'i');
-    filter.$or = [{ reference: rx }, { 'supplier.name': rx }, { notes: rx }];
-  }
+  const s = parseSearch(req.query.search);
+  if (s) filter.$or = [{ reference: s.rx }, { 'supplier.name': s.rx }, { notes: s.rx }, { mode: s.rx }];
 
   const total = await Payment.countDocuments(filter);
   const meta = paginate(req.query, total);
