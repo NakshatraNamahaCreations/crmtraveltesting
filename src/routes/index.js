@@ -36,6 +36,7 @@ import optionRoutes from './option.routes.js';
 import hotelNoteRoutes from './hotelNote.routes.js';
 import uploadRoutes from './upload.routes.js';
 import { cityRoutes, stateRoutes, locationRoutes } from './location.routes.js';
+import { tourPackageRoutes } from './tourPackage.routes.js';
 import {
   hotelRoutes,
   hotelPriceRoutes,
@@ -73,6 +74,7 @@ router.use('/destinations', destinationRoutes);
 router.use('/query-sources', querySourceRoutes);
 router.use('/tags', tagRoutes);
 router.use('/inclusion-exclusions', inclusionExclusionRoutes);
+router.use('/tour-packages', tourPackageRoutes);
 router.use('/queries', queryRoutes);
 router.use('/leads', leadRoutes);
 router.use('/integrations', integrationRoutes);

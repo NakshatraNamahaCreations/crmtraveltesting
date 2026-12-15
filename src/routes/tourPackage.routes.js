@@ -1,0 +1,89 @@
+import { TourPackage } from '../models/TourPackage.js';
+import { crudFactory } from '../utils/crudFactory.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { ok, paginate } from '../utils/apiResponse.js';
+import { escapeRx } from '../utils/search.js';
+import { makeCrudRouter } from './_crudRouter.js';
+
+// Predefined tour packages (name, stays, highlights, starting price, day-wise
+// itinerary). Filters on GET /api/tour-packages:
+//   ?forDestinations=<id,id>  packages whose destinations or stays include any of them
+//   ?nights=N                 exact length
+//   ?nightsNear=N             |nights − N| ≤ 1, closest first (then name)
+//   ?destination=<id> ?country=Thailand ?isActive=true ?search=…
+const isId = (x) => /^[a-f\d]{24}$/i.test(String(x));
+const idList = (v) => String(v || '').split(',').map((x) => x.trim()).filter(isId);
+const isNum = (v) => v !== undefined && v !== '' && !Number.isNaN(Number(v));
+const cleanList = (arr) => (Array.isArray(arr) ? arr.map((t) => String(t ?? '').trim()).filter(Boolean) : undefined);
+const refId = (v) => (v && typeof v === 'object' ? v._id || v.id : v);
+
+const populate = [
+  { path: 'destinations', select: 'name country' },
+  { path: 'stays.destination', select: 'name' },
+];
+
+function packageFilter(q) {
+  const and = [];
+  const ids = idList(q.forDestinations);
+  if (ids.length) and.push({ $or: [{ destinations: { $in: ids } }, { 'stays.destination': { $in: ids } }] });
+  if (q.destination && isId(q.destination)) and.push({ $or: [{ destinations: q.destination }, { 'stays.destination': q.destination }] });
+  if (q.country) and.push({ country: new RegExp(`^\\s*${escapeRx(String(q.country).trim())}\\s*$`, 'i') });
+  if (isNum(q.nights)) and.push({ nights: Number(q.nights) });
+  if (isNum(q.nightsNear)) { const n = Number(q.nightsNear); and.push({ nights: { $gte: n - 1, $lte: n + 1 } }); }
+  return and.length ? { $and: and } : {};
+}
+
+// Normalise the payload: trimmed lists without blanks, refs as ids, and every
+// stay's destination also listed in `destinations`.
+function beforeWrite(body) {
+  const b = { ...body };
+  for (const k of ['highlights', 'includes', 'inclusions', 'exclusions']) {
+    const l = cleanList(b[k]);
+    if (l) b[k] = l;
+  }
+  if (Array.isArray(b.itinerary)) {
+    b.itinerary = b.itinerary.map((d) => ({
+      title: String(d?.title ?? '').trim(), sightseeing: String(d?.sightseeing ?? '').trim(), description: String(d?.description ?? '').trim(),
+    }));
+  }
+  if (Array.isArray(b.stays)) {
+    b.stays = b.stays
+      .map((s) => ({ destination: refId(s?.destination) || undefined, nights: Number(s?.nights) || 0 }))
+      .filter((s) => s.destination);
+  }
+  if (Array.isArray(b.destinations) || Array.isArray(b.stays)) {
+    const ids = [...(b.destinations || []).map(refId), ...(b.stays || []).map((s) => s.destination)].filter(Boolean).map(String);
+    b.destinations = [...new Set(ids)];
+  }
+  if (b.startingPrice === '' || b.startingPrice == null) delete b.startingPrice;
+  return b;
+}
+
+const crud = crudFactory(TourPackage, {
+  searchFields: ['name', 'highlights', 'country'],
+  sort: 'nights name',
+  populate,
+  beforeWrite,
+  advancedFilter: packageFilter,
+});
+
+// ?nightsNear sorts by closeness to N, which Mongo's sort can't express — the
+// candidate set is small (±1 night), so it is ordered in memory.
+const list = asyncHandler(async (req, res, next) => {
+  if (!isNum(req.query.nightsNear)) return crud.list(req, res, next);
+  const n = Number(req.query.nightsNear);
+  const { nightsNear, ...rest } = req.query;
+  const base = { ...packageFilter(rest) };
+  const and = [...(base.$and || []), { nights: { $gte: n - 1, $lte: n + 1 } }];
+  if (rest.search && String(rest.search).trim()) {
+    const rx = new RegExp(escapeRx(String(rest.search).trim()), 'i');
+    and.push({ $or: [{ name: rx }, { highlights: rx }, { country: rx }] });
+  }
+  if (rest.isActive !== undefined) and.push({ isActive: rest.isActive === 'true' ? { $ne: false } : false });
+  const all = await TourPackage.find({ $and: and }).populate(populate).limit(500);
+  all.sort((a, b) => Math.abs(a.nights - n) - Math.abs(b.nights - n) || a.nights - b.nights || String(a.name).localeCompare(String(b.name)));
+  const meta = paginate(req.query, all.length);
+  return ok(res, all.slice(meta.skip, meta.skip + meta.limit), meta);
+});
+
+export const tourPackageRoutes = makeCrudRouter({ ...crud, list }, { perm: 'masterdata' });

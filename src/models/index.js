@@ -11,6 +11,7 @@ export { GstInvoice } from './GstInvoice.js';
 export { InclusionExclusion } from './InclusionExclusion.js';
 export { Team } from './Team.js';
 export { Destination } from './Destination.js';
+export { TourPackage } from './TourPackage.js';
 export { QuerySource } from './QuerySource.js';
 export { Tag } from './Tag.js';
 export { Counter } from './Counter.js';

@@ -160,10 +160,36 @@ export const listQueries = asyncHandler(async (req, res) => {
       if (!quoteByQuery[k]) quoteByQuery[k] = { total: qt.pricing?.total || 0, createdAt: qt.createdAt, by: qt.createdBy?.name || '' };
     }
   }
+  // Duplicate enquiries: other trips with the same phone (last 10 digits) or email.
+  const last10 = (n) => String(n || '').replace(/\D/g, '').slice(-10);
+  const phonesOf = (q) => (q.guest?.phones || []).map((ph) => last10(ph.number)).filter((d) => d.length >= 7);
+  const emailOf = (q) => String(q.guest?.email || '').trim().toLowerCase();
+  const allPhones = [...new Set(items.flatMap(phonesOf))];
+  const allEmails = [...new Set(items.map(emailOf).filter(Boolean))];
+  const dupByQuery = {};
+  if (allPhones.length || allEmails.length) {
+    const or = [];
+    if (allPhones.length) or.push({ 'guest.phones.number': { $in: allPhones.map((d) => new RegExp(d + '$')) } });
+    if (allEmails.length) or.push({ 'guest.email': { $in: allEmails } });
+    const matches = await Query.find({ $or: or })
+      .select('queryNumber status guest.phones guest.email guest.name createdAt')
+      .sort('-createdAt')
+      .limit(500)
+      .lean();
+    for (const i of items) {
+      const mine = new Set(phonesOf(i));
+      const email = emailOf(i);
+      dupByQuery[String(i._id)] = matches
+        .filter((m) => String(m._id) !== String(i._id) && (phonesOf(m).some((d) => mine.has(d)) || (email && emailOf(m) === email)))
+        .slice(0, 5)
+        .map((m) => ({ _id: m._id, queryNumber: m.queryNumber, status: m.status, createdAt: m.createdAt, name: m.guest?.name }));
+    }
+  }
   const out = items.map((i) => {
     const o = i.toObject({ virtuals: true });
     o.lastComment = lastByQuery[String(i._id)] || null;
     o.latestQuote = quoteByQuery[String(i._id)] || null;
+    o.duplicates = dupByQuery[String(i._id)] || [];
     return o;
   });
   return ok(res, out, meta);
