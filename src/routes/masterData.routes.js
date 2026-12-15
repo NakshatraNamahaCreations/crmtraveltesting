@@ -10,7 +10,20 @@ import { makeCrudRouter } from './_crudRouter.js';
 const openWrite = { perm: 'masterdata' };
 
 export const destinationRoutes = makeCrudRouter(
-  crudFactory(Destination, { searchFields: ['name', 'country', 'region'], filterFields: ['region'], sort: 'name' }),
+  crudFactory(Destination, {
+    searchFields: ['name', 'country', 'region'],
+    filterFields: ['region'],
+    sort: 'name',
+    populate: [{ path: 'state', select: 'name' }, { path: 'cities', select: 'name' }],
+    // ?country=Vietnam (or "No country"), ?state=<id>
+    advancedFilter: (q) => {
+      const f = {};
+      if (q.country === 'No country') f.$and = [{ $or: [{ country: null }, { country: '' }, { country: { $exists: false } }] }];
+      else if (q.country) f.country = exactI(q.country);
+      if (q.state && isId(q.state)) f.state = q.state;
+      return f;
+    },
+  }),
   { perm: 'masterdata' }
 );
 

@@ -35,7 +35,7 @@ import notificationRoutes from './notification.routes.js';
 import optionRoutes from './option.routes.js';
 import hotelNoteRoutes from './hotelNote.routes.js';
 import uploadRoutes from './upload.routes.js';
-import { cityRoutes, stateRoutes } from './location.routes.js';
+import { cityRoutes, stateRoutes, locationRoutes } from './location.routes.js';
 import {
   hotelRoutes,
   hotelPriceRoutes,
@@ -98,6 +98,7 @@ router.use('/uploads', uploadRoutes);
 // Location master data
 router.use('/states', stateRoutes);
 router.use('/cities', cityRoutes);
+router.use('/locations', locationRoutes);
 
 // Services / supplier inventory
 router.use('/hotels', hotelRoutes);
