@@ -56,7 +56,11 @@ export function crudFactory(Model, opts = {}) {
       if (query[f] === undefined || query[f] === '') continue;
       filter[f] = containsFields.includes(f) ? new RegExp(escapeRx(query[f]), 'i') : query[f];
     }
-    if (advancedFilter) Object.assign(filter, advancedFilter(query));
+    if (advancedFilter) {
+      const extra = await advancedFilter(query);
+      if (extra?.$and && filter.$and) { filter.$and = [...filter.$and, ...extra.$and]; delete extra.$and; }
+      Object.assign(filter, extra);
+    }
     return filter;
   };
 

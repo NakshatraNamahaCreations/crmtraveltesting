@@ -18,6 +18,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok } from '../utils/apiResponse.js';
 import { mergeHotels } from '../controllers/hotel.controller.js';
 import { logEntityActivity } from '../controllers/activity.controller.js';
+import { destinationClause, addClause } from '../utils/destinationMatch.js';
 
 // Bulk-delete handler factory: removes every doc whose _id is in body.ids.
 const bulkDelete = (Model) =>
@@ -37,8 +38,9 @@ const escapeRx = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const asArray = (v) => String(v).split(',').map((x) => x.trim()).filter(Boolean);
 
 // Advanced filters for the Hotels list (driven by the filter drawer).
-function hotelAdvancedFilter(q) {
+async function hotelAdvancedFilter(q) {
   const f = {};
+  addClause(f, await destinationClause('hotel', q.forDestinations));
   if (q.destinations) f.destinations = { $in: asArray(q.destinations) };
   if (q.location) f['location.city'] = new RegExp(escapeRx(q.location.trim()), 'i');
   if (q.roomTypes) f['roomTypes.name'] = { $in: asArray(q.roomTypes) };
@@ -57,6 +59,17 @@ function hotelAdvancedFilter(q) {
 }
 
 // Price lists: ?activeOn=YYYY-MM-DD → rows whose season covers that date.
+// Price rows of the hotels / services / activities that belong to ?forDestinations=.
+const parentPriceFilter = (kind, Model, field) => async (q) => {
+  const f = priceAdvancedFilter(q);
+  const clause = await destinationClause(kind, q.forDestinations);
+  if (clause) {
+    const ids = await Model.find(clause).select('_id').limit(2000).lean();
+    f[field] = { $in: ids.map((d) => d._id) };
+  }
+  return f;
+};
+
 function priceAdvancedFilter(q) {
   const f = {};
   if (q.activeOn) {
@@ -68,8 +81,9 @@ function priceAdvancedFilter(q) {
 }
 
 // Advanced filters for the Travel Activities list.
-function activityAdvancedFilter(q) {
+async function activityAdvancedFilter(q) {
   const f = {};
+  const destC = await destinationClause('activity', q.forDestinations);
   if (q.destinations) f.destinations = { $in: asArray(q.destinations) };
   if (q.kind) f.kind = q.kind; // 'ticket' | 'activity'
   // ?city= matches the activity name or its pickup/drop locations ($and so it
@@ -78,13 +92,15 @@ function activityAdvancedFilter(q) {
     const rx = new RegExp(escapeRx(q.city.trim()), 'i');
     f.$and = [{ $or: [{ name: rx }, { pickupLocations: rx }, { dropLocations: rx }] }];
   }
+  addClause(f, destC);
   if (q.isActive === 'false') f.isActive = false;
   return f;
 }
 
 // Advanced filters for the Transport Services list.
-function transportAdvancedFilter(q) {
+async function transportAdvancedFilter(q) {
   const f = {};
+  addClause(f, await destinationClause('transport', q.forDestinations));
   if (q.destinations) f.destinations = { $in: asArray(q.destinations) };
   if (q.from) f.from = new RegExp(escapeRx(q.from.trim()), 'i');
   if (q.to) f.to = new RegExp(escapeRx(q.to.trim()), 'i');
@@ -234,10 +250,10 @@ export const hotelPriceRoutes = makeCrudRouter(
     searchRefs: [{ path: 'hotel', model: Hotel, fields: ['name', 'location.city', 'location.label'] }],
     filterFields: ['hotel', 'mealPlan', 'roomType'],
     containsFields: ['roomType'],
-    populate: [{ path: 'hotel', select: 'name location stars' }],
-    sort: '-startDate',
+    populate: [{ path: 'hotel', select: 'name location stars destinations', populate: { path: 'destinations', select: 'name' } }],
+    sort: 'hotel roomType mealPlan -startDate', // one hotel's prices together
     injectOnCreate: stampCreator,
-    advancedFilter: priceAdvancedFilter,
+    advancedFilter: parentPriceFilter('hotel', Hotel, 'hotel'),
   }),
   { ...W, perm: 'hotels' }
 );
@@ -267,10 +283,10 @@ export const transportPriceRoutes = makeCrudRouter(
     searchFields: ['config', 'itemName'],
     searchRefs: [{ path: 'service', model: TransportService, fields: ['name', 'from', 'to'] }],
     filterFields: ['service'],
-    populate: [{ path: 'service', select: 'name from to' }],
-    sort: '-startDate',
+    populate: [{ path: 'service', select: 'name from to destinations', populate: { path: 'destinations', select: 'name' } }],
+    sort: 'service itemName -startDate',
     injectOnCreate: stampCreator,
-    advancedFilter: priceAdvancedFilter,
+    advancedFilter: parentPriceFilter('transport', TransportService, 'service'),
   }),
   { ...W, perm: 'transport' }
 );
@@ -297,10 +313,10 @@ export const activityPriceRoutes = makeCrudRouter(
     searchRefs: [{ path: 'activity', model: TravelActivity, fields: ['name'] }],
     filterFields: ['activity', 'service', 'config'],
     containsFields: ['service', 'config'],
-    populate: [{ path: 'activity', select: 'name' }],
-    sort: '-startDate',
+    populate: [{ path: 'activity', select: 'name destinations', populate: { path: 'destinations', select: 'name' } }],
+    sort: 'activity service -startDate',
     injectOnCreate: stampCreator,
-    advancedFilter: priceAdvancedFilter,
+    advancedFilter: parentPriceFilter('activity', TravelActivity, 'activity'),
   }),
   { ...W, perm: 'activities' }
 );

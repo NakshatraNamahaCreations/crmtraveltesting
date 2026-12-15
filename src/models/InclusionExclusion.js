@@ -8,6 +8,8 @@ const inclusionExclusionSchema = new mongoose.Schema(
     text: { type: String, required: true, trim: true },
     type: { type: String, enum: ['inclusion', 'exclusion'], required: true, index: true },
     order: { type: Number, default: 0 },
+    // Destinations this line applies to; empty = every destination.
+    destinations: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Destination' }],
     isActive: { type: Boolean, default: true },
   },
   { timestamps: true }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { Quote, pruneStaleAutoLines } from '../models/Quote.js';
 import { Query } from '../models/Query.js';
+import { Booking } from '../models/Booking.js';
 import { InclusionExclusion } from '../models/InclusionExclusion.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -80,7 +81,7 @@ export const listQuotes = asyncHandler(async (req, res) => {
   return ok(res, quotes);
 });
 
-// GET /api/quotes/suggestions?search=&exclude=<queryId>&limit=
+// GET /api/quotes/suggestions?search=&exclude=<queryId>&destinations=<ids>&limit=
 // Recent quotes across all trips, used as starting points for a new quote.
 // search matches trip number or guest name.
 export const quoteSuggestions = asyncHandler(async (req, res) => {
@@ -90,7 +91,9 @@ export const quoteSuggestions = asyncHandler(async (req, res) => {
   const filter = {};
   if (exclude) filter.query = { $ne: exclude };
   // Suggest only quotes of the same trip duration; an explicit search overrides this.
-  if (req.query.nights && !search?.trim()) filter.nights = Number(req.query.nights);
+  // With no destination to go on, suggest quotes of the same length instead.
+  const hasDest = /[a-f\d]{24}/i.test(String(req.query.destinations || ''));
+  if (req.query.nights && !search?.trim() && !hasDest) filter.nights = Number(req.query.nights);
   if (search?.trim()) {
     const term = search.trim();
     const or = [{ 'guest.name': new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') }];
@@ -98,6 +101,14 @@ export const quoteSuggestions = asyncHandler(async (req, res) => {
     if (num) or.push({ queryNumber: num });
     const matches = await Query.find({ $or: or }).select('_id').limit(100);
     filter.query = { ...(filter.query || {}), $in: matches.map((q) => q._id) };
+  }
+
+  // Same destination as the trip being quoted (Maldives trip → Maldives quotes only).
+  // An explicit search still looks everywhere.
+  const destIds = String(req.query.destinations || '').split(',').map((x) => x.trim()).filter((x) => /^[a-f\d]{24}$/i.test(x));
+  if (destIds.length && !search?.trim()) {
+    const sameDest = await Query.find({ destinations: { $in: destIds } }).select('_id').limit(1000);
+    filter.query = { ...(filter.query || {}), $in: sameDest.map((q) => q._id) };
   }
 
   const quotes = await Quote.find(filter)
@@ -516,9 +527,16 @@ export const shareWhatsApp = asyncHandler(async (req, res) => {
 });
 
 // DELETE /api/quotes/:id
+// DELETE /api/quotes/:id — admins only. A quote that a booking was made from
+// cannot be deleted (the booking, invoices and payments depend on it).
 export const deleteQuote = asyncHandler(async (req, res) => {
-  const quote = await Quote.findByIdAndDelete(req.params.id);
+  const quote = await Quote.findById(req.params.id);
   if (!quote) throw ApiError.notFound('Quote not found');
+  const booking = await Booking.findOne({ quote: quote._id }).select('bookingNumber status');
+  if (booking) {
+    throw ApiError.conflict(`This quote was converted to booking #${booking.bookingNumber}, so it cannot be deleted. Cancel the booking instead.`);
+  }
+  await quote.deleteOne();
   await syncQuery(quote.query);
   return ok(res, { id: req.params.id });
 });

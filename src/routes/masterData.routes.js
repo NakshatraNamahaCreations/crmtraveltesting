@@ -21,6 +21,17 @@ export const tagRoutes = makeCrudRouter(
 );
 
 export const inclusionExclusionRoutes = makeCrudRouter(
-  crudFactory(InclusionExclusion, { searchFields: ['text'], filterFields: ['type'], sort: '-type order createdAt' }),
+  crudFactory(InclusionExclusion, {
+    searchFields: ['text'],
+    filterFields: ['type'],
+    sort: '-type order createdAt',
+    populate: [{ path: 'destinations', select: 'name' }],
+    // ?forDestinations=a,b → lines tagged with any of them, plus lines for every destination.
+    advancedFilter: (q) => {
+      const ids = String(q.forDestinations || '').split(',').map((x) => x.trim()).filter((x) => /^[a-f\d]{24}$/i.test(x));
+      if (!ids.length) return {};
+      return { $and: [{ $or: [{ destinations: { $in: ids } }, { destinations: { $size: 0 } }, { destinations: { $exists: false } }] }] };
+    },
+  }),
   { perm: 'masterdata' }
 );

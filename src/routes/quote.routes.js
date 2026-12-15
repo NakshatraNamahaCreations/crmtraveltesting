@@ -37,6 +37,6 @@ router.post('/', can('quotes.create'), createQuote);
 router.put('/:id', can('quotes.edit'), updateQuote);
 router.post('/:id/revise', can('quotes.edit'), reviseQuote);
 router.patch('/:id/status', updateQuoteStatus);
-router.delete('/:id', can('quotes.delete'), deleteQuote);
+router.delete('/:id', authorize('admin'), deleteQuote); // admins only
 
 export default router;
