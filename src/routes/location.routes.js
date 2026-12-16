@@ -38,8 +38,13 @@ export const cityRoutes = makeCrudRouter(
       if (q.state === 'none') return { $and: [{ $or: [{ state: null }, { state: { $exists: false } }] }] };
       if (isId(q.state)) return { state: q.state };
       if (q.country) {
-        const states = await State.find({ country: countryRx(q.country) }).select('_id').lean();
-        return { state: { $in: states.map((s) => s._id) } };
+        // Cities in the country's states, plus cities linked to its destinations.
+        const [states, dests] = await Promise.all([
+          State.find({ country: countryRx(q.country) }).select('_id').lean(),
+          Destination.find({ country: countryRx(q.country) }).select('cities').lean(),
+        ]);
+        const linked = dests.flatMap((d) => d.cities || []);
+        return { $and: [{ $or: [{ state: { $in: states.map((s) => s._id) } }, { _id: { $in: linked } }] }] };
       }
       return {};
     },

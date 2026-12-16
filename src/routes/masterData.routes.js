@@ -52,12 +52,14 @@ export const destinationRoutes = makeCrudRouter(
     filterFields: ['region'],
     sort: 'name',
     populate: [{ path: 'state', select: 'name' }, { path: 'cities', select: 'name' }],
-    // ?country=Vietnam (or "No country"), ?state=<id>
+    // ?country=Vietnam (or "No country"), ?state=<id>, ?cities=<id,id> (linked to any of them)
     advancedFilter: (q) => {
       const f = {};
       if (q.country === 'No country') f.$and = [{ $or: [{ country: null }, { country: '' }, { country: { $exists: false } }] }];
       else if (q.country) f.country = exactI(q.country);
       if (q.state && isId(q.state)) f.state = q.state;
+      const cityIds = String(q.cities || '').split(',').map((x) => x.trim()).filter(isId);
+      if (cityIds.length) f.cities = { $in: cityIds };
       return f;
     },
   }),

@@ -9,6 +9,8 @@ const tourPackageSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 150 },
     country: { type: String, trim: true },
+    // Guided order in the editor: country → cities → places (destinations).
+    cities: [{ type: mongoose.Schema.Types.ObjectId, ref: 'City' }],
     destinations: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Destination' }],
     nights: {
       type: Number, required: true, min: 0, max: 365,
@@ -24,7 +26,14 @@ const tourPackageSchema = new mongoose.Schema(
     includes: [{ type: String, trim: true }], // Hotels, Breakfast, Transfer…
     startingPrice: { type: Number, min: 0, default: 0 }, // per person
     currency: { type: String, trim: true, default: 'INR' },
-    itinerary: [{ title: { type: String, trim: true }, sightseeing: { type: String, trim: true }, description: { type: String, trim: true }, _id: false }],
+    // Day N = index N-1; `places` are the package's places visited that day.
+    itinerary: [{
+      title: { type: String, trim: true },
+      sightseeing: { type: String, trim: true },
+      description: { type: String, trim: true },
+      places: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Destination' }],
+      _id: false,
+    }],
     inclusions: [{ type: String, trim: true }],
     exclusions: [{ type: String, trim: true }],
     imageUrl: { type: String, trim: true },
@@ -37,6 +46,7 @@ const tourPackageSchema = new mongoose.Schema(
 tourPackageSchema.plugin(tenantPlugin);
 tourPackageSchema.index({ organization: 1, nights: 1 });
 tourPackageSchema.index({ organization: 1, destinations: 1 });
+tourPackageSchema.index({ organization: 1, 'itinerary.places': 1 });
 tourPackageSchema.set('toJSON', { virtuals: true });
 
 export const TourPackage = mongoose.model('TourPackage', tourPackageSchema);

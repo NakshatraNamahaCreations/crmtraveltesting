@@ -7,7 +7,7 @@ import { makeCrudRouter } from './_crudRouter.js';
 
 // Predefined tour packages (name, stays, highlights, starting price, day-wise
 // itinerary). Filters on GET /api/tour-packages:
-//   ?forDestinations=<id,id>  packages whose destinations or stays include any of them
+//   ?forDestinations=<id,id>  packages whose destinations, stays or day places include any of them
 //   ?nights=N                 exact length
 //   ?nightsNear=N             |nights − N| ≤ 1, closest first (then name)
 //   ?destination=<id> ?country=Thailand ?isActive=true ?search=…
@@ -18,15 +18,17 @@ const cleanList = (arr) => (Array.isArray(arr) ? arr.map((t) => String(t ?? '').
 const refId = (v) => (v && typeof v === 'object' ? v._id || v.id : v);
 
 const populate = [
-  { path: 'destinations', select: 'name country' },
+  { path: 'cities', select: 'name' },
+  { path: 'destinations', select: 'name country cities' },
   { path: 'stays.destination', select: 'name' },
+  { path: 'itinerary.places', select: 'name' },
 ];
 
 function packageFilter(q) {
   const and = [];
   const ids = idList(q.forDestinations);
-  if (ids.length) and.push({ $or: [{ destinations: { $in: ids } }, { 'stays.destination': { $in: ids } }] });
-  if (q.destination && isId(q.destination)) and.push({ $or: [{ destinations: q.destination }, { 'stays.destination': q.destination }] });
+  if (ids.length) and.push({ $or: [{ destinations: { $in: ids } }, { 'stays.destination': { $in: ids } }, { 'itinerary.places': { $in: ids } }] });
+  if (q.destination && isId(q.destination)) and.push({ $or: [{ destinations: q.destination }, { 'stays.destination': q.destination }, { 'itinerary.places': q.destination }] });
   if (q.country) and.push({ country: new RegExp(`^\\s*${escapeRx(String(q.country).trim())}\\s*$`, 'i') });
   if (isNum(q.nights)) and.push({ nights: Number(q.nights) });
   if (isNum(q.nightsNear)) { const n = Number(q.nightsNear); and.push({ nights: { $gte: n - 1, $lte: n + 1 } }); }
@@ -34,16 +36,19 @@ function packageFilter(q) {
 }
 
 // Normalise the payload: trimmed lists without blanks, refs as ids, and every
-// stay's destination also listed in `destinations`.
+// stay's destination and day place also listed in `destinations`.
+const idsOf = (arr) => [...new Set((Array.isArray(arr) ? arr : []).map(refId).filter(isId).map(String))];
 function beforeWrite(body) {
   const b = { ...body };
   for (const k of ['highlights', 'includes', 'inclusions', 'exclusions']) {
     const l = cleanList(b[k]);
     if (l) b[k] = l;
   }
+  if (Array.isArray(b.cities)) b.cities = idsOf(b.cities);
   if (Array.isArray(b.itinerary)) {
     b.itinerary = b.itinerary.map((d) => ({
       title: String(d?.title ?? '').trim(), sightseeing: String(d?.sightseeing ?? '').trim(), description: String(d?.description ?? '').trim(),
+      places: idsOf(d?.places),
     }));
   }
   if (Array.isArray(b.stays)) {
@@ -51,8 +56,13 @@ function beforeWrite(body) {
       .map((s) => ({ destination: refId(s?.destination) || undefined, nights: Number(s?.nights) || 0 }))
       .filter((s) => s.destination);
   }
+  // (Only when the places themselves are sent, so a partial update can't drop any.)
   if (Array.isArray(b.destinations) || Array.isArray(b.stays)) {
-    const ids = [...(b.destinations || []).map(refId), ...(b.stays || []).map((s) => s.destination)].filter(Boolean).map(String);
+    const ids = [
+      ...(b.destinations || []).map(refId),
+      ...(b.stays || []).map((s) => s.destination),
+      ...(b.itinerary || []).flatMap((d) => d.places || []),
+    ].filter(Boolean).map(String);
     b.destinations = [...new Set(ids)];
   }
   if (b.startingPrice === '' || b.startingPrice == null) delete b.startingPrice;
