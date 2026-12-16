@@ -1,4 +1,6 @@
 import { TourPackage } from '../models/TourPackage.js';
+import { Destination } from '../models/Destination.js';
+import { City } from '../models/City.js';
 import { crudFactory } from '../utils/crudFactory.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, paginate } from '../utils/apiResponse.js';
@@ -10,7 +12,9 @@ import { makeCrudRouter } from './_crudRouter.js';
 //   ?forDestinations=<id,id>  packages whose destinations, stays or day places include any of them
 //   ?nights=N                 exact length
 //   ?nightsNear=N             |nights − N| ≤ 1, closest first (then name)
-//   ?destination=<id> ?country=Thailand ?isActive=true ?search=…
+//   ?destination=<id> ?country=Thailand ?isActive=true
+//   ?search=…  package name, highlight, country, or a place (destination) /
+//              city name — matched in destinations, stays and day places
 const isId = (x) => /^[a-f\d]{24}$/i.test(String(x));
 const idList = (v) => String(v || '').split(',').map((x) => x.trim()).filter(isId);
 const isNum = (v) => v !== undefined && v !== '' && !Number.isNaN(Number(v));
@@ -69,8 +73,32 @@ function beforeWrite(body) {
   return b;
 }
 
+// ?search also finds packages by place / city name.
+const searchFields = ['name', 'highlights', 'country'];
+const searchRefs = [
+  { path: 'destinations', model: Destination, fields: ['name'] },
+  { path: 'stays.destination', model: Destination, fields: ['name'] },
+  { path: 'itinerary.places', model: Destination, fields: ['name'] },
+  { path: 'cities', model: City, fields: ['name'] },
+];
+async function searchOr(search) {
+  const rx = new RegExp(escapeRx(String(search).trim()), 'i');
+  const or = searchFields.map((f) => ({ [f]: rx }));
+  const [destIds, cityIds] = await Promise.all([
+    Destination.find({ name: rx }).select('_id').limit(500).lean(),
+    City.find({ name: rx }).select('_id').limit(500).lean(),
+  ]);
+  if (destIds.length) {
+    const ids = destIds.map((d) => d._id);
+    or.push({ destinations: { $in: ids } }, { 'stays.destination': { $in: ids } }, { 'itinerary.places': { $in: ids } });
+  }
+  if (cityIds.length) or.push({ cities: { $in: cityIds.map((c) => c._id) } });
+  return { $or: or };
+}
+
 const crud = crudFactory(TourPackage, {
-  searchFields: ['name', 'highlights', 'country'],
+  searchFields,
+  searchRefs,
   sort: 'nights name',
   populate,
   beforeWrite,
@@ -86,8 +114,7 @@ const list = asyncHandler(async (req, res, next) => {
   const base = { ...packageFilter(rest) };
   const and = [...(base.$and || []), { nights: { $gte: n - 1, $lte: n + 1 } }];
   if (rest.search && String(rest.search).trim()) {
-    const rx = new RegExp(escapeRx(String(rest.search).trim()), 'i');
-    and.push({ $or: [{ name: rx }, { highlights: rx }, { country: rx }] });
+    and.push(await searchOr(rest.search));
   }
   if (rest.isActive !== undefined) and.push({ isActive: rest.isActive === 'true' ? { $ne: false } : false });
   const all = await TourPackage.find({ $and: and }).populate(populate).limit(500);

@@ -30,6 +30,9 @@ export function crudFactory(Model, opts = {}) {
     injectOnCreate,
     advancedFilter,
     onChange,
+    // Date-ranged rows: group by this field, then current rows first, then
+    // newest startDate first (replaces `sort` on the list endpoint).
+    currentFirstBy,
   } = opts;
   const withPopulate = (q) => (populate ? q.populate(populate) : q);
   const fireChange = async (req, doc, action) => {
@@ -69,6 +72,29 @@ export function crudFactory(Model, opts = {}) {
       const filter = await buildFilter(req.query);
       const total = await Model.countDocuments(filter);
       const meta = paginate(req.query, total);
+      if (currentFirstBy) {
+        // Date-ranged rows (prices): grouped by the parent field; within a
+        // parent, rows valid today (startDate ≤ today ≤ endDate) first, then
+        // newest start date first. Dates are stored as UTC midnights of the
+        // picked day, so compare against today's calendar date at UTC midnight.
+        const now = new Date();
+        const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+        // A few hours' slack either side for dates saved at local (IST) midnight.
+        const dayEnd = new Date(today + 86400000 - 1);
+        const dayStart = new Date(today - 12 * 3600000);
+        const match = Model.find(filter).cast(Model);
+        const raw = await Model.aggregate([
+          { $match: match },
+          { $addFields: { _currentNow: { $cond: [{ $and: [{ $lte: ['$startDate', dayEnd] }, { $gte: ['$endDate', dayStart] }] }, 1, 0] } } },
+          { $sort: { [currentFirstBy]: 1, _currentNow: -1, startDate: -1, endDate: -1, _id: 1 } },
+          { $skip: meta.skip },
+          { $limit: meta.limit },
+          { $project: { _currentNow: 0 } },
+        ]);
+        const docs = raw.map((r) => Model.hydrate(r));
+        if (populate) await Model.populate(docs, populate);
+        return ok(res, docs, meta);
+      }
       const items = await withPopulate(
         Model.find(filter).sort(sort).skip(meta.skip).limit(meta.limit)
       );

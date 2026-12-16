@@ -58,14 +58,30 @@ async function hotelAdvancedFilter(q) {
   return f;
 }
 
+// Country → Destination filter bar (transport / activity lists and prices):
+// ?destination=<id> wins; otherwise ?country=<name> → every destination of
+// that country (case-insensitive). Returns a destination clause for `kind`,
+// a clause matching nothing when the country has no destinations, or null.
+const NOTHING = { _id: { $in: [] } };
+async function countryDestinationClause(kind, q) {
+  if (q.destination && /^[a-f\d]{24}$/i.test(String(q.destination))) return destinationClause(kind, String(q.destination));
+  const country = String(q.country || '').trim();
+  if (!country) return null;
+  const dests = await Destination.find({ country: new RegExp(`^\\s*${escapeRx(country)}\\s*$`, 'i') }).select('_id').lean();
+  if (!dests.length) return NOTHING;
+  return destinationClause(kind, dests.map((d) => String(d._id)));
+}
+
 // Price lists: ?activeOn=YYYY-MM-DD → rows whose season covers that date.
-// Price rows of the hotels / services / activities that belong to ?forDestinations=.
+// Price rows of the hotels / services / activities that belong to
+// ?forDestinations= and/or the ?country= / ?destination= filter bar.
 const parentPriceFilter = (kind, Model, field) => async (q) => {
   const f = priceAdvancedFilter(q);
-  const clause = await destinationClause(kind, q.forDestinations);
-  if (clause) {
-    const ids = await Model.find(clause).select('_id').limit(2000).lean();
-    f[field] = { $in: ids.map((d) => d._id) };
+  const clauses = [await destinationClause(kind, q.forDestinations), await countryDestinationClause(kind, q)].filter(Boolean);
+  if (clauses.length) {
+    const ids = await Model.find(clauses.length === 1 ? clauses[0] : { $and: clauses }).select('_id').limit(2000).lean();
+    // In $and so it composes with an exact ?hotel= / ?service= / ?activity= filter.
+    f.$and = [...(f.$and || []), { [field]: { $in: ids.map((d) => d._id) } }];
   }
   return f;
 };
@@ -86,6 +102,7 @@ async function activityAdvancedFilter(q) {
   const destC = await destinationClause('activity', q.forDestinations);
   if (q.destinations) f.destinations = { $in: asArray(q.destinations) };
   if (q.kind) f.kind = q.kind; // 'ticket' | 'activity'
+  addClause(f, await countryDestinationClause('activity', q));
   // ?city= matches the activity name or its pickup/drop locations ($and so it
   // composes with the search $or built by crudFactory).
   if (q.city) {
@@ -101,6 +118,7 @@ async function activityAdvancedFilter(q) {
 async function transportAdvancedFilter(q) {
   const f = {};
   addClause(f, await destinationClause('transport', q.forDestinations));
+  addClause(f, await countryDestinationClause('transport', q));
   if (q.destinations) f.destinations = { $in: asArray(q.destinations) };
   if (q.from) f.from = new RegExp(escapeRx(q.from.trim()), 'i');
   if (q.to) f.to = new RegExp(escapeRx(q.to.trim()), 'i');
@@ -251,7 +269,9 @@ export const hotelPriceRoutes = makeCrudRouter(
     filterFields: ['hotel', 'mealPlan', 'roomType'],
     containsFields: ['roomType'],
     populate: [{ path: 'hotel', select: 'name location stars destinations', populate: { path: 'destinations', select: 'name' } }],
-    sort: 'hotel roomType mealPlan -startDate', // one hotel's prices together
+    // One hotel's prices together; within it rows valid today first, then
+    // newest start date first (current → previous seasons going down).
+    currentFirstBy: 'hotel',
     injectOnCreate: stampCreator,
     advancedFilter: parentPriceFilter('hotel', Hotel, 'hotel'),
   }),
@@ -284,7 +304,7 @@ export const transportPriceRoutes = makeCrudRouter(
     searchRefs: [{ path: 'service', model: TransportService, fields: ['name', 'from', 'to'] }],
     filterFields: ['service'],
     populate: [{ path: 'service', select: 'name from to destinations', populate: { path: 'destinations', select: 'name' } }],
-    sort: 'service itemName -startDate',
+    currentFirstBy: 'service',
     injectOnCreate: stampCreator,
     advancedFilter: parentPriceFilter('transport', TransportService, 'service'),
   }),
@@ -314,7 +334,7 @@ export const activityPriceRoutes = makeCrudRouter(
     filterFields: ['activity', 'service', 'config'],
     containsFields: ['service', 'config'],
     populate: [{ path: 'activity', select: 'name destinations', populate: { path: 'destinations', select: 'name' } }],
-    sort: 'activity service -startDate',
+    currentFirstBy: 'activity',
     injectOnCreate: stampCreator,
     advancedFilter: parentPriceFilter('activity', TravelActivity, 'activity'),
   }),
