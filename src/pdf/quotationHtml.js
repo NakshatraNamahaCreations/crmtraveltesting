@@ -279,13 +279,29 @@ export function quotationHtml(q, org = null) {
         .map((r) => `<span class="rtchip rt${rowIdx % 3}">&#128716; ${esc(r)}</span>`).join(' ') || '&mdash;';
       const placeCell = uniq(opts.map((o) => o.city))
         .map((c) => `<span class="placecell"><span class="pc-pin">&#128205;</span>${esc(c)}</span>`).join(' / ') || '&mdash;';
+      // Room photos (cover + up to 3) of each option's chosen room type, in a
+      // full-width row under the hotel line — only when the quote allows it.
+      const photoBlocks = q.showRoomImages === false ? [] : opts.map((o) => {
+        const master = o.hotel && typeof o.hotel === 'object' ? o.hotel : {};
+        const want = String(o.roomType || '').trim().toLowerCase();
+        const room = want && (master.roomTypes || []).find((r) => String(r.name || '').trim().toLowerCase() === want);
+        const imgs = (room?.images || []).filter((u) => /^https?:\/\//i.test(String(u || ''))).slice(0, 4);
+        if (!imgs.length) return '';
+        return `<div class="rpgroup">
+          <div class="rplabel">&#128247; ${opts.length > 1 ? `${esc(o.hotelName)} &middot; ` : ''}${esc(o.roomType)}</div>
+          <div class="rpimgs">${imgs.map((u, k) => `<img class="rpimg${k ? '' : ' rpcover'}" src="${esc(u)}" alt=""/>`).join('')}</div>
+        </div>`;
+      }).filter(Boolean);
+      const photoRow = photoBlocks.length
+        ? `<tr class="rprow"><td colspan="9"><div class="rpwrap">${photoBlocks.join('')}</div></td></tr>`
+        : '';
       return `<tr>
         <td class="bcell hcell">${nameCell}</td>
         <td>${roomChips}</td><td>${placeCell}</td>
         <td>${joined((o) => o.rooms || 0)}</td><td>${(h.nights || []).length || 1}</td>
         <td>${joined((o) => o.aweb || 0)}</td><td>${joined((o) => o.cweb || 0)}</td><td>${joined((o) => o.cnb || 0)}</td>
         <td>${uniq(opts.map((o) => o.mealPlan)).map((m) => `<span class="pill navy">&#127860; ${esc(m)}</span>`).join(' ')}</td>
-      </tr>`;
+      </tr>${photoRow}`;
     }).join('');
   };
   const hotelOptionCards = (q.packages || [])
@@ -796,6 +812,14 @@ export function quotationHtml(q, org = null) {
   .tbl td.hl { background: var(--yellow); color: var(--ink); font-weight: 800; font-size: 14px; }
   .muted { color: #94a3b8; text-align: center; padding: 8px; font-weight: 500; }
   .tbl td.hcell { text-align: left; }
+  /* Room photos under a hotel line (quote option "Show room photos") */
+  .tbl tr.rprow td { border-top: 1px dashed #e2eaf2; padding: 4px 10px 9px; text-align: left; }
+  .rpwrap { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .rpgroup { break-inside: avoid; page-break-inside: avoid; }
+  .rplabel { font-size: 10.5px; font-weight: 700; color: #6b7684; margin-bottom: 3px; }
+  .rpimgs { display: flex; gap: 5px; }
+  .rpimg { width: 92px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid #e2eaf2; }
+  .rpimg.rpcover { width: 120px; }
   .tstars { color: #f5a623; font-size: 11px; letter-spacing: 1px; }
   .ext { font-size: 8px; }
 

@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import { emailRule, phoneRule, pincodeRule } from '../utils/fieldRules.js';
 import { tenantPlugin } from '../tenant/tenantPlugin.js';
 
+export const MAX_ROOM_IMAGES = 8;
+
 // A room type and how many extra beds of each kind it allows.
 const roomTypeSchema = new mongoose.Schema(
   {
@@ -11,6 +13,16 @@ const roomTypeSchema = new mongoose.Schema(
     cweb: { type: Number, default: 0 }, // child with extra bed
     cnb: { type: Number, default: 0 }, // child no bed
     rooms: { type: Number, default: 0 }, // no. of rooms
+    // Photos of this room type; the first one is the cover. Same kind of
+    // value as the hotel's imageUrl: an uploaded (Cloudinary) or pasted link.
+    images: {
+      type: [{ type: String, trim: true }],
+      default: undefined,
+      validate: [
+        { validator: (a) => !a || a.length <= MAX_ROOM_IMAGES, message: `A room can have at most ${MAX_ROOM_IMAGES} photos` },
+        { validator: (a) => !a || a.every((u) => String(u || '').length <= 2000 && /^https?:\/\/\S+$/i.test(String(u || '').trim())), message: 'Each room photo must be an uploaded image or a link starting with https://' },
+      ],
+    },
   },
   { _id: false }
 );

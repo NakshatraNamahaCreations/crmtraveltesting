@@ -213,7 +213,7 @@ export const updateQuote = asyncHandler(async (req, res) => {
   const fields = [
     'title', 'currency', 'startDate', 'nights', 'pax', 'days', 'costItems',
     'markupType', 'markupValue', 'taxPercent', 'inclusions', 'exclusions', 'terms', 'status',
-    'packages', 'pricingStrategy', 'totalFoc', 'selectedPackageIndex', 'daysCustomized',
+    'packages', 'pricingStrategy', 'totalFoc', 'selectedPackageIndex', 'daysCustomized', 'showRoomImages',
   ];
   applyQuoteEdits(quote, req.body, fields);
   await quote.save();
@@ -237,7 +237,7 @@ export const reviseQuote = asyncHandler(async (req, res) => {
     const fields = [
       'title', 'currency', 'startDate', 'nights', 'pax', 'days', 'costItems',
       'markupType', 'markupValue', 'taxPercent', 'inclusions', 'exclusions', 'terms',
-      'packages', 'pricingStrategy', 'totalFoc', 'selectedPackageIndex', 'daysCustomized',
+      'packages', 'pricingStrategy', 'totalFoc', 'selectedPackageIndex', 'daysCustomized', 'showRoomImages',
     ];
     applyQuoteEdits(source, req.body, fields);
     await source.save();
@@ -275,6 +275,7 @@ export const reviseQuote = asyncHandler(async (req, res) => {
     inclusions: req.body.inclusions ?? src.inclusions,
     exclusions: req.body.exclusions ?? src.exclusions,
     terms: req.body.terms ?? src.terms,
+    showRoomImages: req.body.showRoomImages ?? src.showRoomImages ?? true,
     // A hand-customized itinerary survives the revision.
     ...(src.daysCustomized ? { days: pruneStaleAutoLines(stripIds(src.days || []), selPkg(src), selPkg({ packages: req.body.packages ?? src.packages, selectedPackageIndex: req.body.selectedPackageIndex ?? src.selectedPackageIndex })), daysCustomized: true } : {}),
     createdBy: req.user._id,
@@ -312,7 +313,7 @@ export async function loadFullQuote(id) {
   const quote = await Quote.findById(id)
     .populate(POPULATE)
     .populate({ path: 'query', select: 'queryNumber guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name' } })
-    .populate({ path: 'packages.hotels.hotel', select: 'name imageUrl detailsLink address notes stars' })
+    .populate({ path: 'packages.hotels.hotel', select: 'name imageUrl detailsLink address notes stars roomTypes.name roomTypes.images updatedAt' })
     .populate({ path: 'packages.transports.service', select: 'startCity endCity imageUrl items.name items.description items.imageUrl' })
     // ticketTypes.imageUrl matters: each ferry operator/class carries its own
     // boat photo, which the itinerary prefers over the activity-level image.
@@ -369,12 +370,14 @@ const pdfCacheDir = process.env.PDF_CACHE_DIR || path.join(os.tmpdir(), 'tcrm-im
 function quotePdfCacheFile(quote, org) {
   // Bump RENDER_VERSION when the template or bundled assets change, so cached
   // PDFs from the older look are re-rendered.
-  const RENDER_VERSION = 'v24';
+  const RENDER_VERSION = 'v25';
   const stamp = crypto.createHash('sha1')
     .update(RENDER_VERSION)
     .update(String(quote._id))
     .update(String(new Date(quote.updatedAt || 0).getTime()))
     .update(String(new Date(org?.updatedAt || 0).getTime()))
+    // Room photos live on the hotel: a hotel edit must re-render too.
+    .update((quote.packages || []).flatMap((p) => (p.hotels || []).map((h) => String(new Date(h.hotel?.updatedAt || 0).getTime()))).join(','))
     .digest('hex').slice(0, 16);
   return path.join(pdfCacheDir, `quote-${quote._id}-${stamp}.pdf`);
 }

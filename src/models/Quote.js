@@ -192,6 +192,9 @@ const quoteSchema = new mongoose.Schema(
     // Set when the day-wise schedule was hand-edited on the itinerary page —
     // stops the pre-validate hook from rebuilding days from the packages.
     daysCustomized: { type: Boolean, default: false },
+    // Show the chosen rooms' photos under each hotel in the customer-facing
+    // quotation (shared page / PDF).
+    showRoomImages: { type: Boolean, default: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     ...shareTokenField,
   },
