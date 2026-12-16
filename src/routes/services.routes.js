@@ -41,6 +41,7 @@ const asArray = (v) => String(v).split(',').map((x) => x.trim()).filter(Boolean)
 async function hotelAdvancedFilter(q) {
   const f = {};
   addClause(f, await destinationClause('hotel', q.forDestinations));
+  addClause(f, await countryDestinationClause('hotel', q));
   if (q.destinations) f.destinations = { $in: asArray(q.destinations) };
   if (q.location) f['location.city'] = new RegExp(escapeRx(q.location.trim()), 'i');
   if (q.roomTypes) f['roomTypes.name'] = { $in: asArray(q.roomTypes) };
@@ -58,18 +59,34 @@ async function hotelAdvancedFilter(q) {
   return f;
 }
 
-// Country → Destination filter bar (transport / activity lists and prices):
-// ?destination=<id> wins; otherwise ?country=<name> → every destination of
-// that country (case-insensitive). Returns a destination clause for `kind`,
-// a clause matching nothing when the country has no destinations, or null.
-const NOTHING = { _id: { $in: [] } };
+// Country → Destination filter bar (hotel / transport / activity lists and prices):
+// ?destination=<id> wins; otherwise ?country=<name> → records whose own stored
+// country is that country (case-insensitive) OR that belong to any destination
+// of that country. Returns a filter clause for `kind`, or null.
+const COUNTRY_FIELDS = { hotel: ['country', 'location.country'], transport: ['country'], activity: ['country'] };
 async function countryDestinationClause(kind, q) {
   if (q.destination && /^[a-f\d]{24}$/i.test(String(q.destination))) return destinationClause(kind, String(q.destination));
   const country = String(q.country || '').trim();
   if (!country) return null;
-  const dests = await Destination.find({ country: new RegExp(`^\\s*${escapeRx(country)}\\s*$`, 'i') }).select('_id').lean();
-  if (!dests.length) return NOTHING;
-  return destinationClause(kind, dests.map((d) => String(d._id)));
+  const rx = new RegExp(`^\\s*${escapeRx(country)}\\s*$`, 'i');
+  const or = (COUNTRY_FIELDS[kind] || []).map((f) => ({ [f]: rx }));
+  const dests = await Destination.find({ country: rx }).select('_id').lean();
+  if (dests.length) or.push(...(await destinationClause(kind, dests.map((d) => String(d._id)))).$or);
+  return { $or: or };
+}
+
+// The record's country: the picked one, else (hotels) the address country.
+// A hotel keeps location.country in step with it.
+function syncCountry(body, { hotel = false } = {}) {
+  if (!body || typeof body !== 'object') return body;
+  const next = { ...body };
+  if ('country' in next) next.country = String(next.country ?? '').trim();
+  if (hotel) {
+    const loc = next.location && typeof next.location === 'object' ? next.location : null;
+    if (!('country' in next) && loc?.country) next.country = String(loc.country).trim();
+    if ('country' in next && next.country && loc) next.location = { ...loc, country: next.country };
+  }
+  return next;
 }
 
 // Price lists: ?activeOn=YYYY-MM-DD → rows whose season covers that date.
@@ -107,7 +124,7 @@ async function activityAdvancedFilter(q) {
   // composes with the search $or built by crudFactory).
   if (q.city) {
     const rx = new RegExp(escapeRx(q.city.trim()), 'i');
-    f.$and = [{ $or: [{ name: rx }, { pickupLocations: rx }, { dropLocations: rx }] }];
+    addClause(f, { $or: [{ name: rx }, { pickupLocations: rx }, { dropLocations: rx }] });
   }
   addClause(f, destC);
   if (q.isActive === 'false') f.isActive = false;
@@ -161,7 +178,7 @@ async function guardHotelDuplicate(body, req) {
 }
 async function prepareHotelWrite(body, req) {
   await guardHotelDuplicate(body, req);
-  return normalizeHotelLocation(body);
+  return normalizeHotelLocation(syncCountry(body, { hotel: true }));
 }
 async function normalizeHotelLocation(body) {
   const loc = body?.location;
@@ -177,7 +194,7 @@ export const hotelRoutes = makeCrudRouter(
   crudFactory(Hotel, {
     beforeWrite: prepareHotelWrite,
     searchFields: ['name', 'groupName', 'location.city', 'location.label', 'location.state', 'location.locality', 'address', 'roomTypes.name', 'mealPlans', 'paymentPreference', 'email', 'phones.number'],
-    populate: [{ path: 'destinations', select: 'name' }],
+    populate: [{ path: 'destinations', select: 'name country' }],
     injectOnCreate: stampCreator,
     advancedFilter: hotelAdvancedFilter,
   }),
@@ -283,7 +300,8 @@ export const transportRoutes = makeCrudRouter(
     searchFields: ['name', 'from', 'to', 'shortCode', 'items.name', 'items.serviceCode'],
     searchRefs: [{ path: 'destinations', model: Destination, fields: ['name'] }],
     sort: 'from to name', // A→Z by route, not newest-first
-    populate: [{ path: 'destinations', select: 'name' }, { path: 'createdBy', select: 'name' }],
+    populate: [{ path: 'destinations', select: 'name country' }, { path: 'createdBy', select: 'name' }],
+    beforeWrite: (body) => syncCountry(body),
     injectOnCreate: stampCreator,
     advancedFilter: transportAdvancedFilter,
     onChange: (req, doc, action) => logEntityActivity('transport', doc._id, req.user?._id, `${action} ${doc.name}`, action),
@@ -315,7 +333,8 @@ export const activityRoutes = makeCrudRouter(
   crudFactory(TravelActivity, {
     searchFields: ['name', 'ageConfig', 'ticketTypes.name', 'ticketTypes.internalRefCode'],
     searchRefs: [{ path: 'destinations', model: Destination, fields: ['name'] }],
-    populate: [{ path: 'destinations', select: 'name' }],
+    populate: [{ path: 'destinations', select: 'name country' }],
+    beforeWrite: (body) => syncCountry(body),
     injectOnCreate: stampCreator,
     advancedFilter: activityAdvancedFilter,
   }),

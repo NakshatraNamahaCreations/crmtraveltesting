@@ -28,6 +28,7 @@ const transportServiceSchema = new mongoose.Schema(
     from: { type: String, trim: true }, // start city
     to: { type: String, trim: true }, // end city
     shortCode: { type: String, trim: true },
+    country: { type: String, trim: true }, // start/end cities and destinations are picked from it
     destinations: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Destination' }],
 
     // Pickup / drop configuration

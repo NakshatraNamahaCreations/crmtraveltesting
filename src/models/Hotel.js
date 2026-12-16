@@ -79,6 +79,9 @@ const hotelSchema = new mongoose.Schema(
 
     paymentPreference: { type: String, trim: true },
 
+    // Country the hotel is in (Trip Destinations are picked from it). Kept in
+    // sync with location.country by the hotel routes.
+    country: { type: String, trim: true },
     destinations: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Destination' }],
     address: { type: String, trim: true },
     imageUrl: { type: String },

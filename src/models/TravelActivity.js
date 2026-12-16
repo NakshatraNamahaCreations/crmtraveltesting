@@ -32,6 +32,7 @@ const travelActivitySchema = new mongoose.Schema(
     // 'activity' = experiences (scuba, jet ski, banana ride…).
     kind: { type: String, enum: ['activity', 'ticket'], default: 'activity', index: true },
     details: { type: String, trim: true }, // activity-level itinerary / details
+    country: { type: String, trim: true }, // trip destinations are picked from it
     destinations: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Destination' }],
     imageUrl: { type: String },
 

@@ -5,6 +5,8 @@ import { crudFactory } from '../utils/crudFactory.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, paginate } from '../utils/apiResponse.js';
 import { escapeRx } from '../utils/search.js';
+import { Router } from 'express';
+import { protect } from '../middleware/auth.js';
 import { makeCrudRouter } from './_crudRouter.js';
 
 // Predefined tour packages (name, stays, highlights, starting price, day-wise
@@ -12,7 +14,7 @@ import { makeCrudRouter } from './_crudRouter.js';
 //   ?forDestinations=<id,id>  packages whose destinations, stays or day places include any of them
 //   ?nights=N                 exact length
 //   ?nightsNear=N             |nights − N| ≤ 1, closest first (then name)
-//   ?destination=<id> ?country=Thailand ?isActive=true
+//   ?destination=<id> ?country=Thailand ?noCountry=true ?isActive=true
 //   ?search=…  package name, highlight, country, or a place (destination) /
 //              city name — matched in destinations, stays and day places
 const isId = (x) => /^[a-f\d]{24}$/i.test(String(x));
@@ -33,7 +35,8 @@ function packageFilter(q) {
   const ids = idList(q.forDestinations);
   if (ids.length) and.push({ $or: [{ destinations: { $in: ids } }, { 'stays.destination': { $in: ids } }, { 'itinerary.places': { $in: ids } }] });
   if (q.destination && isId(q.destination)) and.push({ $or: [{ destinations: q.destination }, { 'stays.destination': q.destination }, { 'itinerary.places': q.destination }] });
-  if (q.country) and.push({ country: new RegExp(`^\\s*${escapeRx(String(q.country).trim())}\\s*$`, 'i') });
+  if (q.noCountry === 'true') and.push({ $or: [{ country: null }, { country: { $exists: false } }, { country: /^\s*$/ }] });
+  else if (q.country) and.push({ country: new RegExp(`^\\s*${escapeRx(String(q.country).trim())}\\s*$`, 'i') });
   if (isNum(q.nights)) and.push({ nights: Number(q.nights) });
   if (isNum(q.nightsNear)) { const n = Number(q.nightsNear); and.push({ nights: { $gte: n - 1, $lte: n + 1 } }); }
   return and.length ? { $and: and } : {};
@@ -123,4 +126,20 @@ const list = asyncHandler(async (req, res, next) => {
   return ok(res, all.slice(meta.skip, meta.skip + meta.limit), meta);
 });
 
-export const tourPackageRoutes = makeCrudRouter({ ...crud, list }, { perm: 'masterdata' });
+// GET /api/tour-packages/countries — how many packages each country has
+// (names grouped ignoring case / spaces). Drives the Countries column of
+// Settings › Tour Packages. Registered before the CRUD routes so it isn't read as an :id.
+const countries = asyncHandler(async (req, res) => {
+  const groups = await TourPackage.aggregate([
+    { $project: { c: { $trim: { input: { $ifNull: ['$country', ''] } } } } },
+    { $group: { _id: { $toLower: '$c' }, country: { $first: '$c' }, packages: { $sum: 1 } } },
+  ]);
+  const list = groups
+    .map((g) => ({ country: g.country || 'No country', packages: g.packages }))
+    .sort((a, b) => (a.country === 'No country') - (b.country === 'No country') || a.country.localeCompare(b.country));
+  return ok(res, { countries: list, total: groups.reduce((s, g) => s + g.packages, 0) });
+});
+
+export const tourPackageRoutes = Router();
+tourPackageRoutes.get('/countries', protect, countries);
+tourPackageRoutes.use(makeCrudRouter({ ...crud, list }, { perm: 'masterdata' }));

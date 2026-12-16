@@ -7,6 +7,8 @@ import { escapeRx } from '../utils/search.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok } from '../utils/apiResponse.js';
 import { makeCrudRouter } from './_crudRouter.js';
+import { authorize, can } from '../middleware/auth.js';
+import { countrySummary, deleteCountry } from '../controllers/location.controller.js';
 
 const W = { perm: 'masterdata' };
 const stampCreator = (req) => ({ createdBy: req.user._id });
@@ -88,3 +90,9 @@ locationRoutes.get(
     return ok(res, { countries: list, unassignedCities });
   })
 );
+
+// Deleting a whole country (its states, cities, destinations and tour packages).
+// Admins and managers only, and only with the master-data delete permission.
+const countryGuard = [authorize('admin', 'manager'), can('masterdata.delete')];
+locationRoutes.get('/countries/:country/summary', countryGuard, countrySummary);
+locationRoutes.delete('/countries/:country', countryGuard, deleteCountry);
