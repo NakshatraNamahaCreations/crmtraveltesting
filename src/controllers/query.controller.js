@@ -412,6 +412,7 @@ export const uploadQueriesCsv = asyncHandler(async (req, res) => {
         owner: req.body.owner || req.user._id,
         createdBy: req.user._id,
         referenceId: r.tripid ? String(r.tripid).trim() : undefined,
+        country: r.country ? String(r.country).trim() : undefined, // optional column
         destinations,
         startDate: parseCsvDate(r.startdate),
         nights: Number(r.noofnights) || 0,

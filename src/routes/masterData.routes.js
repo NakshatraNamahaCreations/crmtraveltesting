@@ -4,13 +4,50 @@ import { Tag } from '../models/Tag.js';
 import { InclusionExclusion } from '../models/InclusionExclusion.js';
 import { crudFactory } from '../utils/crudFactory.js';
 import { escapeRx } from '../utils/search.js';
+import { ApiError } from '../utils/ApiError.js';
 import { makeCrudRouter } from './_crudRouter.js';
 
 // Sales reps may create destinations/sources/tags on the fly from the query form.
 const openWrite = { perm: 'masterdata' };
 
+// Day-wise itineraries per trip length: trimmed, nights a whole number, and
+// one itinerary per (nights, name) — two of the same length need different
+// names. Saving `itineraries` also clears the legacy single `itinerary`
+// (the client sends it migrated as one of the entries).
+const cleanDay = (d) => ({
+  title: String(d?.title ?? '').trim(), sightseeing: String(d?.sightseeing ?? '').trim(), description: String(d?.description ?? '').trim(),
+});
+function destinationBeforeWrite(body) {
+  const b = { ...body };
+  if (Array.isArray(b.itinerary)) b.itinerary = b.itinerary.map(cleanDay);
+  if (b.itineraries === undefined) return b;
+  if (!Array.isArray(b.itineraries)) throw ApiError.badRequest('Itineraries must be a list', [{ field: 'itineraries', message: 'Itineraries must be a list' }]);
+  const seen = new Map();
+  const details = [];
+  b.itineraries = b.itineraries.map((it, i) => {
+    const nights = Number(it?.nights);
+    if (it?.nights === '' || it?.nights == null || !Number.isInteger(nights) || nights < 0 || nights > 60) {
+      details.push({ field: `itineraries.${i}.nights`, message: 'Nights must be a whole number from 0 to 60' });
+    }
+    const name = String(it?.name ?? '').trim();
+    const key = `${nights}|${name.toLowerCase()}`;
+    if (seen.has(key)) {
+      details.push({ field: `itineraries.${i}.name`, message: `There is already a ${nights}N/${nights + 1}D itinerary${name ? ` named “${name}”` : ' without a name'} — give this one a different name` });
+    }
+    seen.set(key, i);
+    const out = { nights, name, days: (Array.isArray(it?.days) ? it.days : []).map(cleanDay) };
+    if (it?._id && /^[a-f\d]{24}$/i.test(String(it._id))) out._id = it._id;
+    return out;
+  });
+  if (details.length) throw ApiError.badRequest(details.map((d) => d.message).join('; '), details);
+  b.itineraries.sort((x, y) => x.nights - y.nights || x.name.localeCompare(y.name));
+  b.itinerary = [];
+  return b;
+}
+
 export const destinationRoutes = makeCrudRouter(
   crudFactory(Destination, {
+    beforeWrite: destinationBeforeWrite,
     searchFields: ['name', 'country', 'region'],
     filterFields: ['region'],
     sort: 'name',

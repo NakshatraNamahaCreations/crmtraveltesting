@@ -26,6 +26,9 @@ export const createQuerySchema = z.object({
   salesTeam: objectId.optional(),
   tags: z.array(objectId).optional(),
 
+  // Optional here so other callers (CSV upload, lead integrations) keep working;
+  // the New Query form requires it.
+  country: z.string().trim().max(60, 'Country is too long').optional(),
   destinations: z.array(objectId).optional(),
   startDate: z.coerce.date().optional(),
   nights: z.coerce.number().int('Nights must be a whole number').min(0, 'Nights cannot be negative').max(90, 'A trip can be at most 90 nights').optional(),

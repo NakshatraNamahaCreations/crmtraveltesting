@@ -57,6 +57,7 @@ const querySchema = new mongoose.Schema(
     tags: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Tag' }],
 
     // Destination & duration
+    country: { type: String, trim: true }, // the trip's country; destinations are picked within it
     destinations: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Destination' }],
     startDate: { type: Date },
     nights: { type: Number, default: 1, min: 0 },
