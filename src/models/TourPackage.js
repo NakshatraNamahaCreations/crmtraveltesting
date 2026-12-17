@@ -19,7 +19,7 @@ const tourPackageSchema = new mongoose.Schema(
     // How the nights are split, e.g. [{ Pattaya, 2 }, { Bangkok, 2 }].
     stays: [{
       destination: { type: mongoose.Schema.Types.ObjectId, ref: 'Destination' },
-      nights: { type: Number, min: 0, default: 1 },
+      nights: { type: Number, min: 0, default: null }, // optional
       _id: false,
     }],
     highlights: [{ type: String, trim: true }],

@@ -60,7 +60,7 @@ function beforeWrite(body) {
   }
   if (Array.isArray(b.stays)) {
     b.stays = b.stays
-      .map((s) => ({ destination: refId(s?.destination) || undefined, nights: Number(s?.nights) || 0 }))
+      .map((s) => ({ destination: refId(s?.destination) || undefined, nights: s?.nights === '' || s?.nights == null ? null : Number(s.nights) || 0 }))
       .filter((s) => s.destination);
   }
   // (Only when the places themselves are sent, so a partial update can't drop any.)
