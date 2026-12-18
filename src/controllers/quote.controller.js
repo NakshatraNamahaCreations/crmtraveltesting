@@ -6,6 +6,7 @@ import { Quote, pruneStaleAutoLines } from '../models/Quote.js';
 import { Query } from '../models/Query.js';
 import { Booking } from '../models/Booking.js';
 import { InclusionExclusion } from '../models/InclusionExclusion.js';
+import { TourPackage } from '../models/TourPackage.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok, created } from '../utils/apiResponse.js';
@@ -13,6 +14,7 @@ import { quotationHtml } from '../pdf/quotationHtml.js';
 import { voucherHtml } from '../pdf/voucherHtml.js';
 import { OrgProfile } from '../models/OrgProfile.js';
 import { htmlToPdf } from '../pdf/renderPdf.js';
+import { sendPdf } from '../utils/sendPdf.js';
 import { sendMail, emailEnabled } from '../utils/mailer.js';
 import { sendWhatsAppText, whatsappEnabled } from '../utils/whatsapp.js';
 import { company } from '../config/company.js';
@@ -143,6 +145,7 @@ export const cloneQuote = asyncHandler(async (req, res) => {
     selectedPackageIndex: src.selectedPackageIndex,
     inclusions: src.inclusions,
     exclusions: src.exclusions,
+    tourPackage: src.tourPackage || null,
     terms: src.terms,
     createdBy: req.user._id,
   });
@@ -159,7 +162,7 @@ export const cloneQuote = asyncHandler(async (req, res) => {
 export const getQuote = asyncHandler(async (req, res) => {
   const quote = await Quote.findById(req.params.id)
     .populate(POPULATE)
-    .populate({ path: 'query', select: 'queryNumber guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name' } });
+    .populate({ path: 'query', select: 'queryNumber guest destinations nights startDate pax country', populate: { path: 'destinations', select: 'name country' } });
   if (!quote) throw ApiError.notFound('Quote not found');
   return ok(res, quote);
 });
@@ -213,7 +216,7 @@ export const updateQuote = asyncHandler(async (req, res) => {
   const fields = [
     'title', 'currency', 'startDate', 'nights', 'pax', 'days', 'costItems',
     'markupType', 'markupValue', 'taxPercent', 'inclusions', 'exclusions', 'terms', 'status',
-    'packages', 'pricingStrategy', 'totalFoc', 'selectedPackageIndex', 'daysCustomized', 'showRoomImages',
+    'packages', 'pricingStrategy', 'totalFoc', 'selectedPackageIndex', 'daysCustomized', 'showRoomImages', 'tourPackage',
   ];
   applyQuoteEdits(quote, req.body, fields);
   await quote.save();
@@ -237,7 +240,7 @@ export const reviseQuote = asyncHandler(async (req, res) => {
     const fields = [
       'title', 'currency', 'startDate', 'nights', 'pax', 'days', 'costItems',
       'markupType', 'markupValue', 'taxPercent', 'inclusions', 'exclusions', 'terms',
-      'packages', 'pricingStrategy', 'totalFoc', 'selectedPackageIndex', 'daysCustomized', 'showRoomImages',
+      'packages', 'pricingStrategy', 'totalFoc', 'selectedPackageIndex', 'daysCustomized', 'showRoomImages', 'tourPackage',
     ];
     applyQuoteEdits(source, req.body, fields);
     await source.save();
@@ -274,6 +277,7 @@ export const reviseQuote = asyncHandler(async (req, res) => {
     selectedPackageIndex: req.body.selectedPackageIndex ?? src.selectedPackageIndex,
     inclusions: req.body.inclusions ?? src.inclusions,
     exclusions: req.body.exclusions ?? src.exclusions,
+    tourPackage: req.body.tourPackage !== undefined ? (req.body.tourPackage || null) : (src.tourPackage || null),
     terms: req.body.terms ?? src.terms,
     showRoomImages: req.body.showRoomImages ?? src.showRoomImages ?? true,
     // A hand-customized itinerary survives the revision.
@@ -312,7 +316,7 @@ export const updateQuoteStatus = asyncHandler(async (req, res) => {
 export async function loadFullQuote(id) {
   const quote = await Quote.findById(id)
     .populate(POPULATE)
-    .populate({ path: 'query', select: 'queryNumber guest destinations nights startDate pax', populate: { path: 'destinations', select: 'name' } })
+    .populate({ path: 'query', select: 'queryNumber guest destinations nights startDate pax country', populate: { path: 'destinations', select: 'name country' } })
     .populate({ path: 'packages.hotels.hotel', select: 'name imageUrl detailsLink address notes stars roomTypes.name roomTypes.images updatedAt' })
     .populate({ path: 'packages.transports.service', select: 'startCity endCity imageUrl items.name items.description items.imageUrl' })
     // ticketTypes.imageUrl matters: each ferry operator/class carries its own
@@ -321,12 +325,19 @@ export async function loadFullQuote(id) {
   if (!quote) throw ApiError.notFound('Quote not found');
   // Fill dynamic defaults from the Inclusions/Exclusions master when the quote
   // has no lists of its own (config defaults remain the last-resort fallback).
+  // The tour package the quote was built from comes first; then only the trip
+  // country's lines (general lines when the country has none) — never every
+  // country's lines.
+  if ((!quote.inclusions?.length || !quote.exclusions?.length) && quote.tourPackage) {
+    const tp = await TourPackage.findById(quote.tourPackage).select('inclusions exclusions').lean().catch(() => null);
+    if (!quote.inclusions?.length && tp?.inclusions?.length) quote.inclusions = tp.inclusions;
+    if (!quote.exclusions?.length && tp?.exclusions?.length) quote.exclusions = tp.exclusions;
+  }
   if (!quote.inclusions?.length || !quote.exclusions?.length) {
-    const items = await InclusionExclusion.find({ isActive: { $ne: false } }).sort('order createdAt').lean();
-    if (items.length) {
-      if (!quote.inclusions?.length) quote.inclusions = items.filter((i) => i.type === 'inclusion').map((i) => i.text);
-      if (!quote.exclusions?.length) quote.exclusions = items.filter((i) => i.type === 'exclusion').map((i) => i.text);
-    }
+    const country = quote.query?.country || (quote.query?.destinations || []).map((d) => d?.country).find(Boolean) || '';
+    const defs = await InclusionExclusion.defaultsForCountry(country);
+    if (!quote.inclusions?.length && defs.inclusions.length) quote.inclusions = defs.inclusions;
+    if (!quote.exclusions?.length && defs.exclusions.length) quote.exclusions = defs.exclusions;
   }
   return quote;
 }
@@ -354,9 +365,8 @@ export const quoteVoucher = asyncHandler(async (req, res) => {
     return res.send(html);
   }
   const pdf = await htmlToPdf(html);
-  res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="TRIP-ID-${quote.query?.queryNumber || quote.quoteNumber}-VOUCHER.pdf"`);
-  return res.send(pdf);
+  return sendPdf(req, res, pdf);
 });
 
 /* ---- rendered-PDF cache ----
@@ -370,7 +380,7 @@ const pdfCacheDir = process.env.PDF_CACHE_DIR || path.join(os.tmpdir(), 'tcrm-im
 function quotePdfCacheFile(quote, org) {
   // Bump RENDER_VERSION when the template or bundled assets change, so cached
   // PDFs from the older look are re-rendered.
-  const RENDER_VERSION = 'v25';
+  const RENDER_VERSION = 'v26'; // v26: embedded artwork recompressed (PDF 8MB -> fits Vercel's 4.5MB limit)
   const stamp = crypto.createHash('sha1')
     .update(RENDER_VERSION)
     .update(String(quote._id))
@@ -433,17 +443,18 @@ export const quotePdf = asyncHandler(async (req, res) => {
     return res.send(quotationHtml(quote.toObject(), org?.toObject()));
   }
 
-  res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="Quotation-${quote.quoteNumber}.pdf"`);
 
   const cacheFile = quotePdfCacheFile(quote, org);
+  let cached = null;
   try {
-    if (fs.existsSync(cacheFile)) return res.send(fs.readFileSync(cacheFile));
+    if (fs.existsSync(cacheFile)) cached = fs.readFileSync(cacheFile);
   } catch { /* fall through to a fresh render */ }
+  if (cached) return sendPdf(req, res, cached);
 
   const pdf = await htmlToPdf(quotationHtml(quote.toObject(), org?.toObject()));
   writeQuotePdfCache(cacheFile, quote._id, pdf);
-  return res.send(pdf);
+  return sendPdf(req, res, pdf);
 });
 
 // GET /api/quotes/email-status — whether SMTP is configured

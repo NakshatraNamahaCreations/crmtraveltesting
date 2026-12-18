@@ -12,6 +12,7 @@ import { createNotification } from './notification.controller.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
 import { tripBasicsFrom } from '../utils/bookingSync.js';
 import { parseSearch, bookingSearchOr } from '../utils/search.js';
+import { tripBalance, pendingMessage } from '../utils/tripBalance.js';
 
 const POPULATE = [
   { path: 'destinations', select: 'name' },
@@ -56,7 +57,10 @@ export const getBooking = asyncHandler(async (req, res) => {
     .populate({ path: 'quote', select: 'quoteNumber pricing' })
     .populate('extras.addedBy', 'name');
   if (!b) throw ApiError.notFound('Booking not found');
-  return ok(res, b);
+  // What the customer still owes — the UI uses it to explain why the trip
+  // cannot be marked Completed yet.
+  const balance = await tripBalance({ booking: b });
+  return ok(res, { ...b.toJSON(), balance });
 });
 
 // POST /api/bookings/from-quote/:quoteId
@@ -139,6 +143,15 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
   const { status } = req.body;
   if (!['confirmed', 'on_trip', 'completed', 'cancelled'].includes(status)) {
     throw ApiError.badRequest('Invalid status');
+  }
+  // A trip is only Completed once the customer has paid everything due.
+  if (status === 'completed') {
+    const cur = await Booking.findById(req.params.id).select('totalAmount currency query status').lean();
+    if (!cur) throw ApiError.notFound('Booking not found');
+    if (cur.status !== 'completed') {
+      const bal = await tripBalance({ booking: cur });
+      if (bal.pending > 0) throw ApiError.badRequest(pendingMessage(bal));
+    }
   }
   const b = await Booking.findByIdAndUpdate(req.params.id, { status }, { new: true }).populate(POPULATE);
   if (!b) throw ApiError.notFound('Booking not found');

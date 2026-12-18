@@ -13,6 +13,7 @@ import { ensureShareToken } from '../utils/shareToken.js';
 import { ApiError } from '../utils/ApiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ok } from '../utils/apiResponse.js';
+import { sendPdf } from '../utils/sendPdf.js';
 import { env } from '../config/env.js';
 
 /* ------------------------- customer-facing (public) ------------------------ */
@@ -68,12 +69,11 @@ export const publicDocument = asyncHandler(async (req, res) => {
   if (!doc) throw ApiError.notFound('This link is no longer valid');
 
   const { pdf, filename } = await runWithTenant(doc.organization, () => spec.build(doc));
-  res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
   // Public but private-to-the-recipient: never let shared caches keep it.
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-  return res.send(pdf);
+  return sendPdf(req, res, pdf);
 });
 
 /* --------------------------- staff-side (authed) --------------------------- */

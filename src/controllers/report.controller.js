@@ -10,6 +10,10 @@ import { ApiError } from '../utils/ApiError.js';
 
 // Statuses that represent a "won" sale.
 const WON = ['converted', 'on_trip', 'past'];
+// Client decision: sales value and profit are reported only for Completed
+// trips (Past Trips). Leads / quotes / conversions still count every trip.
+const COMPLETED = 'past';
+const isCompletedBooking = (b) => b.status === 'completed' || b.query?.status === COMPLETED;
 
 function rangeFromQuery(q) {
   const now = new Date();
@@ -138,13 +142,14 @@ export const salesReport = asyncHandler(async (req, res) => {
     Query.countDocuments(and(queryMatch, { status: { $in: WON } })),
     Query.countDocuments(and(queryMatch, { status: 'dropped' })),
     Query.aggregate([
-      { $match: and(queryMatch, { status: { $in: WON } }) },
-      { $group: { _id: null, revenue: { $sum: '$bookedAmount' }, profit: { $sum: '$profit' } } },
+      { $match: and(queryMatch, { status: COMPLETED }) },
+      { $group: { _id: null, revenue: { $sum: '$bookedAmount' }, profit: { $sum: '$profit' }, count: { $sum: 1 } } },
     ]),
   ]);
 
   const revenue = wonAgg[0]?.revenue || 0;
   const totalProfit = wonAgg[0]?.profit || 0;
+  const completed = wonAgg[0]?.count || 0;
   const conversionPct = leads ? Math.round((conversion / leads) * 100) : 0;
 
   const LIMIT = 500;
@@ -157,8 +162,10 @@ export const salesReport = asyncHandler(async (req, res) => {
     .limit(LIMIT);
 
   const items = rows.map((q) => {
-    const amount = q.bookedAmount || 0;
-    const profit = q.profit || 0;
+    // Amount / profit stay hidden until the trip is Completed.
+    const done = q.status === COMPLETED;
+    const amount = done ? q.bookedAmount || 0 : null;
+    const profit = done ? q.profit || 0 : null;
     return {
       _id: q._id,
       queryNumber: q.queryNumber,
@@ -174,13 +181,14 @@ export const salesReport = asyncHandler(async (req, res) => {
       amount,
       currency: q.currency || 'INR',
       profit,
-      profitPercent: amount ? Math.round((profit / amount) * 100) : 0,
+      profitPercent: done ? (amount ? Math.round((profit / amount) * 100) : 0) : null,
+      completed: done,
     };
   });
 
   return ok(res, {
     range: { after, before },
-    summary: { revenue, leads, quotes, conversion, conversionPct, dropped, profit: totalProfit },
+    summary: { revenue, leads, quotes, conversion, conversionPct, dropped, profit: totalProfit, completed },
     items,
     total: leads,
     truncated: leads > items.length,
@@ -198,7 +206,7 @@ const BREAKDOWNS = {
   tags: { field: 'tags', model: 'Tag', label: 'Tag', empty: 'Untagged', array: true },
 };
 
-const emptyBucket = (id) => ({ _id: id, leads: 0, quotes: 0, conversion: 0, dropped: 0, revenue: 0, profit: 0 });
+const emptyBucket = (id) => ({ _id: id, leads: 0, quotes: 0, conversion: 0, completed: 0, dropped: 0, revenue: 0, profit: 0 });
 
 // GET /api/reports/sales/breakdown?by=owner|salesTeam|destinations|source|tags&after=&before=&…filters
 export const salesBreakdown = asyncHandler(async (req, res) => {
@@ -206,6 +214,7 @@ export const salesBreakdown = asyncHandler(async (req, res) => {
   if (!g) throw ApiError.badRequest(`Unknown breakdown: ${req.query.by}`);
   const f = salesFilters(req);
   const isWon = { $in: ['$status', WON] };
+  const isDone = { $eq: ['$status', COMPLETED] };
 
   // Leads / conversions / revenue per group (from queries).
   const qPipe = [{ $match: f.queryMatch }];
@@ -216,8 +225,9 @@ export const salesBreakdown = asyncHandler(async (req, res) => {
       leads: { $sum: 1 },
       conversion: { $sum: { $cond: [isWon, 1, 0] } },
       dropped: { $sum: { $cond: [{ $eq: ['$status', 'dropped'] }, 1, 0] } },
-      revenue: { $sum: { $cond: [isWon, { $ifNull: ['$bookedAmount', 0] }, 0] } },
-      profit: { $sum: { $cond: [isWon, { $ifNull: ['$profit', 0] }, 0] } },
+      completed: { $sum: { $cond: [isDone, 1, 0] } },
+      revenue: { $sum: { $cond: [isDone, { $ifNull: ['$bookedAmount', 0] }, 0] } },
+      profit: { $sum: { $cond: [isDone, { $ifNull: ['$profit', 0] }, 0] } },
     },
   });
 
@@ -256,10 +266,11 @@ export const salesBreakdown = asyncHandler(async (req, res) => {
         conversion: r.conversion,
         conversionPct: r.leads ? Math.round((r.conversion / r.leads) * 100) : 0,
         dropped: r.dropped,
+        completed: r.completed || 0,
         revenue,
         profit,
         profitPct: revenue ? Math.round((profit / revenue) * 1000) / 10 : 0,
-        avgDeal: r.conversion ? Math.round(revenue / r.conversion) : 0,
+        avgDeal: r.completed ? Math.round(revenue / r.completed) : 0,
       };
     })
     .sort((a, b) => b.revenue - a.revenue || b.conversion - a.conversion || b.leads - a.leads || a.name.localeCompare(b.name));
@@ -278,7 +289,7 @@ async function computeSales(range, scope, quoteScope = {}) {
     Query.countDocuments({ ...baseQ, status: { $in: WON } }),
     Query.aggregate([
       { $match: { ...baseQ, status: { $in: WON } } },
-      { $group: { _id: null, revenue: { $sum: '$bookedAmount' }, profit: { $sum: '$profit' } } },
+      { $group: { _id: null, revenue: { $sum: '$bookedAmount' }, profit: { $sum: { $cond: [{ $eq: ['$status', COMPLETED] }, { $ifNull: ['$profit', 0] }, 0] } } } },
     ]),
   ]);
   return {
@@ -466,11 +477,14 @@ export const tripCheckInOutReport = asyncHandler(async (req, res) => {
   const rows = await Booking.find({ [dateField]: { $gte: after, $lte: before }, ...ownScope(req.user) })
     .populate('destinations', 'name')
     .populate({ path: 'quote', select: 'pricing' })
+    .populate({ path: 'query', select: 'status' })
     .sort(dateField)
     .limit(500);
 
   const items = rows.map((b) => {
     const fin = bookingFinance(b);
+    // Profit is only reported once the trip is Completed.
+    const done = isCompletedBooking(b);
     return {
       _id: b._id,
       bookingNumber: b.bookingNumber,
@@ -485,8 +499,9 @@ export const tripCheckInOutReport = asyncHandler(async (req, res) => {
       package: fin.pkg,
       tax: fin.tax,
       bookings: fin.bookings,
-      profit: fin.profit,
-      profitPct: fin.profitPct,
+      profit: done ? fin.profit : null,
+      profitPct: done ? fin.profitPct : null,
+      completed: done,
     };
   });
 

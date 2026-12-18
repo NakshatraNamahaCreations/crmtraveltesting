@@ -12,6 +12,7 @@ import { logActivity } from './activity.controller.js';
 import { sendWhatsAppTemplate } from '../utils/whatsapp.js';
 import { ownScope, applyScope } from '../utils/ownScope.js';
 import { parseSearch, guestOr, userIdsMatching } from '../utils/search.js';
+import { tripBalance, tripBalances, pendingMessage } from '../utils/tripBalance.js';
 
 const LABEL = Object.fromEntries(QUERY_STATUSES.map((s) => [s.value, s.label]));
 
@@ -83,10 +84,19 @@ async function rollTripStatuses() {
   // Trip end = startDate + nights days (checkout day counts as still on trip).
   const endExpr = { $add: ['$startDate', { $multiply: [{ $ifNull: ['$nights', 0] }, 86400000] }] };
   try {
-    await Query.updateMany(
-      { status: { $in: ['converted', 'on_trip'] }, startDate: { $ne: null }, $expr: { $lt: [endExpr, today] } },
-      { status: 'past' }
-    );
+    // Ended trips become Completed (past) only when the customer has paid
+    // everything; ended trips with money still due stay On Trip.
+    const ended = await Query.find(
+      { status: { $in: ['converted', 'on_trip'] }, startDate: { $ne: null }, $expr: { $lt: [endExpr, today] } }
+    ).select('_id').lean();
+    if (ended.length) {
+      const ids = ended.map((x) => x._id);
+      const bal = await tripBalances(ids);
+      const settled = ids.filter((x) => !(bal.get(String(x))?.pending > 0));
+      const owing = ids.filter((x) => bal.get(String(x))?.pending > 0);
+      if (settled.length) await Query.updateMany({ _id: { $in: settled } }, { status: 'past' });
+      if (owing.length) await Query.updateMany({ _id: { $in: owing }, status: 'converted' }, { status: 'on_trip' });
+    }
     await Query.updateMany(
       { status: 'converted', startDate: { $ne: null, $lte: new Date() }, $expr: { $gte: [endExpr, today] } },
       { status: 'on_trip' }
@@ -300,6 +310,13 @@ export const getQuery = asyncHandler(async (req, res) => {
     .populate(POPULATE)
     .populate('createdBy', 'name');
   if (!item) throw ApiError.notFound('Query not found');
+  // Converted trips carry the customer balance (same numbers as the
+  // Accounting > Payments tab) so the UI can explain why the trip is not
+  // Completed yet.
+  if (CONVERTED_STATUSES.includes(item.status)) {
+    const balance = await tripBalance({ queryId: item._id });
+    return ok(res, { ...item.toJSON(), balance });
+  }
   return ok(res, item);
 });
 
@@ -446,6 +463,10 @@ export const updateQuery = asyncHandler(async (req, res) => {
   // changes are refused with a pointer to the right place.
   const current = await Query.findById(req.params.id).select('status startDate nights pax');
   if (!current) throw ApiError.notFound('Query not found');
+  if (req.body.status === 'past' && current.status !== 'past') {
+    const bal = await tripBalance({ queryId: current._id });
+    if (bal.pending > 0) throw ApiError.badRequest(pendingMessage(bal));
+  }
   if (CONVERTED_STATUSES.includes(current.status)) {
     const wantsStart = req.body.startDate !== undefined && !sameDay(req.body.startDate, current.startDate);
     const wantsNights = req.body.nights !== undefined && Number(req.body.nights) !== current.nights;
@@ -498,6 +519,13 @@ export const updateStatus = asyncHandler(async (req, res) => {
   }
   if (status === 'canceled' && !AFTER_CONVERT.includes(current.status)) {
     throw ApiError.badRequest('A trip can only be cancelled after it is converted.');
+  }
+
+  // "Past Trips" is the trip's Completed stage: only once the customer has
+  // paid everything due.
+  if (status === 'past' && current.status !== 'past') {
+    const bal = await tripBalance({ queryId: current._id });
+    if (bal.pending > 0) throw ApiError.badRequest(pendingMessage(bal));
   }
 
   const update = { status };

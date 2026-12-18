@@ -173,6 +173,45 @@ async function inlineImages(html) {
   return out;
 }
 
+/* Bundled artwork (server/src/assets — cover hero, wave, badges) is embedded
+   by the templates as full-size PNG data: URIs, ~4MB of the quotation alone.
+   Chrome stores PNGs losslessly, so the PDF came out ~8MB — past the 4.5MB
+   response limit of Vercel functions. Recompress big embedded images once
+   (cached by content): opaque art → JPEG at print width, real transparency →
+   resized palette PNG. */
+const EMBED_SHRINK_OVER = 100 * 1024; // base64 chars
+const EMBED_WIDTH = 1240; // ~150dpi across A4
+async function shrinkEmbedded(mime, b64) {
+  const key = `embed:${crypto.createHash('sha1').update(b64).digest('hex')}`;
+  if (memCache.has(key)) return memCache.get(key);
+  let out = null;
+  try {
+    const raw = Buffer.from(b64, 'base64');
+    const base = () => sharp(raw, { failOn: 'none' }).rotate().resize({ width: EMBED_WIDTH, withoutEnlargement: true });
+    const { isOpaque } = await sharp(raw, { failOn: 'none' }).stats();
+    const buf = isOpaque
+      ? await base().flatten({ background: '#ffffff' }).jpeg({ quality: 72, mozjpeg: true }).toBuffer()
+      : await base().png({ palette: true, quality: 85, compressionLevel: 9 }).toBuffer();
+    if (buf.length < raw.length) out = `data:${isOpaque ? 'image/jpeg' : 'image/png'};base64,${buf.toString('base64')}`;
+  } catch { /* keep the original */ }
+  memCache.set(key, out);
+  return out;
+}
+
+async function shrinkDataUris(html) {
+  const rx = /data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)/g;
+  const big = [...new Set([...html.matchAll(rx)].filter((m) => m[2].length > EMBED_SHRINK_OVER).map((m) => m[0]))];
+  if (!big.length) return html;
+  let out = html;
+  for (const uri of big) {
+    const [, mime, b64] = uri.match(/^data:([^;]+);base64,(.*)$/s);
+    // eslint-disable-next-line no-await-in-loop
+    const small = await shrinkEmbedded(mime, b64);
+    if (small) out = out.split(uri).join(small);
+  }
+  return out;
+}
+
 /* Inline the Google Fonts stylesheet + woff2 files so the page needs no
    network at all — lets us skip the networkidle wait entirely. */
 async function fetchCachedText(url, headers = {}) {
@@ -227,6 +266,23 @@ async function inlineFonts(html) {
 
 let browserPromise = null;
 
+/* @sparticuz/chromium ships Chromium's shared libraries (libnss3 & co.) in
+   bin/al2023.tar.br and only unpacks them — and points LD_LIBRARY_PATH at
+   them — when it recognises the runtime from AWS_EXECUTION_ENV /
+   AWS_LAMBDA_JS_RUNTIME. v131 only knows "nodejs20.x" / "nodejs22.x". On a
+   newer Node runtime (Vercel's default), or when the variable is missing, it
+   unpacks nothing (or the old AL2 set) and the launch fails with
+   "error while loading shared libraries: libnss3.so". Every Node >= 20
+   serverless image is Amazon Linux 2023, so say so before the module loads
+   (it reads the variables at import time). */
+export function useAl2023Libs() {
+  const major = Number(process.versions.node.split('.')[0]);
+  if (major < 20) return; // Node 18 images are AL2: the package handles those.
+  const known = /nodejs(20|22)/;
+  if (known.test(process.env.AWS_EXECUTION_ENV || '') || known.test(process.env.AWS_LAMBDA_JS_RUNTIME || '')) return;
+  process.env.AWS_EXECUTION_ENV = 'AWS_Lambda_nodejs22.x';
+}
+
 async function getBrowser() {
   if (browserPromise) {
     try {
@@ -238,6 +294,7 @@ async function getBrowser() {
   // Serverless (Vercel / AWS Lambda) has no system Chrome — use the
   // Lambda-compatible build from @sparticuz/chromium instead.
   if (IS_SERVERLESS && !env.chromePath) {
+    useAl2023Libs();
     const { default: chromium } = await import('@sparticuz/chromium');
     browserPromise = puppeteer.launch({
       executablePath: await chromium.executablePath(),
@@ -279,7 +336,7 @@ async function getBrowser() {
 // Render an HTML string to an A4 PDF buffer using the system Chrome/Edge.
 export async function htmlToPdf(html) {
   const t0 = Date.now();
-  const inlined = await inlineFonts(await inlineImages(html));
+  const inlined = await shrinkDataUris(await inlineFonts(await inlineImages(html)));
   const tAssets = Date.now();
   const browser = await getBrowser();
   const page = await browser.newPage();

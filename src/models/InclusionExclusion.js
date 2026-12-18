@@ -24,4 +24,24 @@ inclusionExclusionSchema.set('toJSON', { virtuals: true });
 
 inclusionExclusionSchema.plugin(tenantPlugin);
 
+/**
+ * Default lines for a trip in `country`: that country's active lines; for a
+ * type the country has none of (or no country given), the general lines
+ * (no country). Never another country's lines.
+ * → { inclusions: [text], exclusions: [text] }
+ */
+inclusionExclusionSchema.statics.defaultsForCountry = async function defaultsForCountry(country) {
+  const c = String(country || '').trim();
+  const rx = (v) => new RegExp(`^\\s*${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i');
+  const general = [{ country: { $in: [null, ''] } }, { country: { $exists: false } }, { country: /^\s*$/ }];
+  const items = await this.find({ isActive: { $ne: false }, $or: [...(c ? [{ country: rx(c) }] : []), ...general] })
+    .sort('order createdAt').lean();
+  const pick = (type) => {
+    const own = c ? items.filter((i) => i.type === type && String(i.country || '').trim()) : [];
+    const list = own.length ? own : items.filter((i) => i.type === type && !String(i.country || '').trim());
+    return list.map((i) => i.text);
+  };
+  return { inclusions: pick('inclusion'), exclusions: pick('exclusion') };
+};
+
 export const InclusionExclusion = mongoose.model('InclusionExclusion', inclusionExclusionSchema);

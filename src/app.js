@@ -64,7 +64,10 @@ const pdfHealth = async (req, res) => {
     const pdf = await htmlToPdf('<!doctype html><html><body><h1>ok</h1></body></html>');
     return res.json({ ok: true, executablePath, bytes: pdf.length });
   } catch (err) {
-    return res.status(500).json({ ok: false, stage: 'launch', executablePath, message: err.message });
+    return res.status(500).json({
+      ok: false, stage: 'launch', executablePath, message: err.message,
+      node: process.versions.node, runtime: process.env.AWS_EXECUTION_ENV || process.env.AWS_LAMBDA_JS_RUNTIME || null,
+    });
   }
 };
 // Registered on both paths: a reverse proxy commonly forwards only /api.

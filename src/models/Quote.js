@@ -186,6 +186,9 @@ const quoteSchema = new mongoose.Schema(
       total: { type: Number, default: 0 },
     },
 
+    // Predefined tour package (Settings › Tour Packages) this quote was built
+    // from — its inclusions / exclusions are this quote's defaults.
+    tourPackage: { type: mongoose.Schema.Types.ObjectId, ref: 'TourPackage', default: null },
     inclusions: [{ type: String }],
     exclusions: [{ type: String }],
     terms: { type: String, trim: true },
