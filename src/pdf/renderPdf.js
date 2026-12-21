@@ -283,6 +283,32 @@ export function useAl2023Libs() {
   process.env.AWS_EXECUTION_ENV = 'AWS_Lambda_nodejs22.x';
 }
 
+/* executablePath() unpacks Chromium to /tmp and returns at once when the file is
+   already there, even if another request is still writing it. Starting it then
+   fails with "spawn ETXTBSY". getBrowser() stores this promise before anything
+   is awaited, so requests on one instance share a single unpack + launch; the
+   retry covers a file still being written by something else. */
+export async function launchServerless() {
+  useAl2023Libs();
+  const { default: chromium } = await import('@sparticuz/chromium');
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      return await puppeteer.launch({
+        // eslint-disable-next-line no-await-in-loop
+        executablePath: await chromium.executablePath(),
+        args: [...chromium.args, '--font-render-hinting=none'],
+        defaultViewport: chromium.defaultViewport,
+        headless: true,
+      });
+    } catch (e) {
+      if (attempt >= 6 || !/ETXTBSY/.test(`${e?.code} ${e?.message}`)) throw e;
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((r) => { setTimeout(r, 400 * attempt); });
+    }
+  }
+}
+
 async function getBrowser() {
   if (browserPromise) {
     try {
@@ -294,14 +320,7 @@ async function getBrowser() {
   // Serverless (Vercel / AWS Lambda) has no system Chrome — use the
   // Lambda-compatible build from @sparticuz/chromium instead.
   if (IS_SERVERLESS && !env.chromePath) {
-    useAl2023Libs();
-    const { default: chromium } = await import('@sparticuz/chromium');
-    browserPromise = puppeteer.launch({
-      executablePath: await chromium.executablePath(),
-      args: [...chromium.args, '--font-render-hinting=none'],
-      defaultViewport: chromium.defaultViewport,
-      headless: true,
-    });
+    browserPromise = launchServerless();
     browserPromise.catch(() => { browserPromise = null; });
     return browserPromise;
   }
